@@ -185,7 +185,7 @@ with open(p, "w", encoding="utf-8") as f:
 finally:
     ssh.close()
 '@
-    python -c $pyVps
+    $pyVps | python -
     if ($LASTEXITCODE -ne 0) {
       throw "VPS update failed."
     }
@@ -254,7 +254,7 @@ except urllib.error.HTTPError as err:
         snippet = re.sub(r"<[^>]+>", " ", m.group(1)).strip() if m else f"HTTP {err.code}"
         print(f"Live PayFast handshake HTTP {err.code}: {snippet}")
 '@
-  python -c $pyProbe
+  $pyProbe | python -
 } finally {
   $pfId = ""
   $pfKey = ""
