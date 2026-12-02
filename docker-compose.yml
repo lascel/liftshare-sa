@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: liftshare-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-liftshare}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-liftshare_dev_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-liftshare}
+      TZ: Africa/Johannesburg
+    volumes:
+      - liftshare_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-liftshare} -d ${POSTGRES_DB:-liftshare}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  liftshare-sa:
+    build: .
+    image: liftshare-sa:latest
+    container_name: liftshare-sa
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      TZ: Africa/Johannesburg
+      DATABASE_URL: ${DATABASE_URL:-postgresql://liftshare:liftshare_dev_pass@postgres:5432/liftshare}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-liftshare-admin-2026}
+      PAYFAST_SANDBOX: ${PAYFAST_SANDBOX:-true}
+      PAYFAST_MERCHANT_ID: ${PAYFAST_MERCHANT_ID:-}
+      PAYFAST_MERCHANT_KEY: ${PAYFAST_MERCHANT_KEY:-}
+      PAYFAST_PASSPHRASE: ${PAYFAST_PASSPHRASE:-}
+      BANK_NAME: ${BANK_NAME:-Capitec Business / FNB}
+      BANK_ACCOUNT_HOLDER: ${BANK_ACCOUNT_HOLDER:-ClubRugbyTickets (Pty) Ltd (t/a LiftShare SA)}
+      BANK_ACCOUNT_NUMBER: ${BANK_ACCOUNT_NUMBER:-Configure BANK_ACCOUNT_NUMBER in .env}
+      BANK_BRANCH_CODE: ${BANK_BRANCH_CODE:-470010}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:support@liftshare-sa.co.za}
+
+volumes:
+  liftshare_pgdata:

@@ -1,0 +1,544 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  LogOut,
+  ShieldCheck,
+  Trash2,
+  UserX,
+  Users,
+  Wallet,
+  XCircle,
+} from 'lucide-react';
+import type {
+  DriverPassInfo,
+  Payment,
+  PopiaErasureRequest,
+  User,
+} from '@/lib/types';
+
+interface AdminUserRow extends User {
+  passInfo: DriverPassInfo;
+}
+
+interface AdminOverview {
+  authenticated: boolean;
+  stats?: {
+    totalCollectedZar: number;
+    activeDriversCount: number;
+    pendingEftCount: number;
+    totalDriversCount: number;
+    pendingPopiaCount?: number;
+  };
+  pendingPayments?: Payment[];
+  allPayments?: Payment[];
+  users?: AdminUserRow[];
+  popiaRequests?: PopiaErasureRequest[];
+}
+
+export default function AdminPage() {
+  const router = useRouter();
+  const [data, setData] = useState<AdminOverview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const loadOverview = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/overview', { cache: 'no-store' });
+      if (res.ok) {
+        const json = (await res.json()) as AdminOverview;
+        if (!json.authenticated) {
+          router.replace('/admin/login');
+          return;
+        }
+        setData(json);
+      }
+    } catch {
+      setError('Failed to load admin overview.');
+    } finally {
+      setLoading(false);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    loadOverview();
+  }, [loadOverview]);
+
+  async function handleLogout() {
+    await fetch('/api/admin/login', { method: 'DELETE' });
+    router.replace('/admin/login');
+  }
+
+  async function handlePaymentAction(id: string, action: 'approve' | 'reject') {
+    setBusyId(id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/payments/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      if (!res.ok) {
+        const j = (await res.json()) as { error?: string };
+        setError(j.error ?? 'Payment action failed.');
+        return;
+      }
+      await loadOverview();
+      window.dispatchEvent(new Event('liftshare:session-updated'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleUserAction(
+    id: string,
+    action: 'grant_monthly' | 'grant_weekly' | 'grant_trial' | 'expire' | 'toggle_verified'
+  ) {
+    setBusyId(`${id}-${action}`);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/users/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      if (!res.ok) {
+        const j = (await res.json()) as { error?: string };
+        setError(j.error ?? 'User update failed.');
+        return;
+      }
+      await loadOverview();
+      window.dispatchEvent(new Event('liftshare:session-updated'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handlePopiaAction(requestId: string, action: 'execute' | 'reject') {
+    if (
+      action === 'execute' &&
+      typeof window !== 'undefined' &&
+      !window.confirm(
+        'Permanently erase all personal info, vehicle details, trips, and messages for this user under POPIA? Financial ledger rows will be anonymized.'
+      )
+    ) {
+      return;
+    }
+    setBusyId(`popia-${requestId}`);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/popia/${requestId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      if (!res.ok) {
+        const j = (await res.json()) as { error?: string };
+        setError(j.error ?? 'POPIA action failed.');
+        return;
+      }
+      await loadOverview();
+      window.dispatchEvent(new Event('liftshare:session-updated'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleDirectUserErasure(userId: string, userName: string) {
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(
+        `Safely erase all POPIA personal info, vehicle data, trips, and messages for ${userName}? This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    setBusyId(`${userId}-erase`);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/users/${userId}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const j = (await res.json()) as { error?: string };
+        setError(j.error ?? 'Failed to erase user data.');
+        return;
+      }
+      await loadOverview();
+      window.dispatchEvent(new Event('liftshare:session-updated'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  if (loading || !data?.authenticated) {
+    return (
+      <div className="bg-white rounded-2xl border border-zinc-200 p-6 text-center text-xs text-zinc-500">
+        Loading admin dashboard...
+      </div>
+    );
+  }
+
+  const stats = data.stats!;
+  const pendingPayments = data.pendingPayments ?? [];
+  const allPayments = data.allPayments ?? [];
+  const users = data.users ?? [];
+  const popiaRequests = data.popiaRequests ?? [];
+  const pendingPopia = popiaRequests.filter((r) => r.status === 'pending');
+  const completedPopia = popiaRequests.filter((r) => r.status !== 'pending');
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl border border-zinc-200 shadow-sm p-4">
+        <div>
+          <h1 className="text-lg font-bold text-zinc-900">
+            Admin · Passes & Verification
+          </h1>
+          <p className="text-xs text-zinc-500">
+            Manage R100 Monthly & R30 7-Day driver memberships
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          Sign Out
+        </button>
+      </div>
+
+      {error && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
+          {error}
+        </div>
+      )}
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="bg-white rounded-2xl border border-zinc-200 p-3.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500">
+            <Wallet className="w-3.5 h-3.5 text-brand-700" />
+            Collected
+          </div>
+          <div className="text-xl font-extrabold text-brand-800 mt-1">
+            R{stats.totalCollectedZar}
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-zinc-200 p-3.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500">
+            <Users className="w-3.5 h-3.5 text-brand-700" />
+            Active Passes
+          </div>
+          <div className="text-xl font-extrabold text-zinc-900 mt-1">
+            {stats.activeDriversCount}
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-zinc-200 p-3.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500">
+            <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
+            Pending EFT
+          </div>
+          <div className="text-xl font-extrabold text-amber-700 mt-1">
+            {stats.pendingEftCount}
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-zinc-200 p-3.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500">
+            <UserX className="w-3.5 h-3.5 text-rose-600" />
+            POPIA Requests
+          </div>
+          <div className="text-xl font-extrabold text-rose-700 mt-1">
+            {stats.pendingPopiaCount ?? pendingPopia.length}
+          </div>
+        </div>
+      </div>
+
+      {/* POPIA Data Removal Requests */}
+      <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-3">
+        <div>
+          <h2 className="font-bold text-sm text-zinc-900 flex items-center gap-1.5">
+            <UserX className="w-4 h-4 text-rose-700" />
+            POPIA Data Removal Requests ({pendingPopia.length} pending)
+          </h2>
+          <p className="text-[11px] text-zinc-500 mt-0.5">
+            Safely erases driver/user PII, vehicle info, trips, and messages while
+            anonymizing statutory payment records.
+          </p>
+        </div>
+
+        {pendingPopia.length === 0 ? (
+          <p className="text-xs text-zinc-500">
+            No pending POPIA removal requests right now.
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {pendingPopia.map((req) => (
+              <div
+                key={req.id}
+                className="p-3 rounded-xl bg-rose-50/70 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="text-xs space-y-0.5">
+                  <div className="font-bold text-zinc-900">
+                    {req.userName}{' '}
+                    {req.userPhone ? (
+                      <span className="font-normal text-zinc-600">
+                        ({req.userPhone})
+                      </span>
+                    ) : null}
+                    {req.isDriver && req.vehiclePlate ? (
+                      <span className="ml-1.5 px-1.5 py-0.5 rounded bg-white border border-rose-200 text-[10px] font-mono">
+                        {req.vehiclePlate}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="text-zinc-700">{req.reason}</div>
+                  <div className="text-[11px] text-zinc-500">
+                    Requested {new Date(req.requestedAt).toLocaleString('en-ZA')}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={busyId === `popia-${req.id}`}
+                    onClick={() => handlePopiaAction(req.id, 'execute')}
+                    className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Safely Erase Info
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === `popia-${req.id}`}
+                    onClick={() => handlePopiaAction(req.id, 'reject')}
+                    className="px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100 text-xs font-semibold"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {completedPopia.length > 0 && (
+          <div className="pt-2 border-t border-zinc-100 space-y-1.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+              POPIA Compliance Audit Trail
+            </div>
+            {completedPopia.map((req) => (
+              <div
+                key={req.id}
+                className="text-[11px] p-2.5 rounded-xl bg-zinc-50 border border-zinc-200/80 flex items-start justify-between gap-2"
+              >
+                <div>
+                  <strong className="text-zinc-800">{req.userName}</strong> —{' '}
+                  <span className="text-zinc-600">{req.auditSummary}</span>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold capitalize shrink-0 ${
+                    req.status === 'completed'
+                      ? 'bg-emerald-100 text-brand-800'
+                      : 'bg-zinc-200 text-zinc-700'
+                  }`}
+                >
+                  {req.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Pending EFT Approvals */}
+      <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-3">
+        <h2 className="font-bold text-sm text-zinc-900">
+          Pending EFT Approvals ({pendingPayments.length})
+        </h2>
+
+        {pendingPayments.length === 0 ? (
+          <p className="text-xs text-zinc-500">No pending EFT confirmations right now.</p>
+        ) : (
+          <div className="space-y-2.5">
+            {pendingPayments.map((p) => (
+              <div
+                key={p.id}
+                className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="text-xs">
+                  <div className="font-bold text-zinc-900">
+                    {p.userName} · R{p.amountZar} (
+                    {p.planId === 'monthly_100' ? 'Monthly Unlimited 30d' : '7-Day Pass'})
+                  </div>
+                  <div className="text-zinc-600 mt-0.5">
+                    Ref: <span className="font-mono font-semibold">{p.reference}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={busyId === p.id}
+                    onClick={() => handlePaymentAction(p.id, 'approve')}
+                    className="px-3 py-1.5 rounded-lg bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold inline-flex items-center gap-1"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Approve & Activate
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === p.id}
+                    onClick={() => handlePaymentAction(p.id, 'reject')}
+                    className="px-3 py-1.5 rounded-lg border border-rose-200 bg-white text-rose-700 hover:bg-rose-50 text-xs font-semibold inline-flex items-center gap-1"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Drivers & Pass Control */}
+      <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-3">
+        <h2 className="font-bold text-sm text-zinc-900">
+          Users & Driver Memberships
+        </h2>
+        <div className="space-y-2.5 max-h-[60dvh] scroll-y-panel pr-1">
+          {users.map((u) => (
+            <div
+              key={u.id}
+              className="p-3 rounded-xl border border-zinc-200 bg-zinc-50/50 space-y-2"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
+                    <span>{u.name}</span>
+                    {u.idVerified && u.licenseVerified && (
+                      <ShieldCheck className="w-3.5 h-3.5 text-brand-600" />
+                    )}
+                  </div>
+                  <div className="text-[11px] text-zinc-500">
+                    {u.isDriver
+                      ? `${u.vehicleColor ?? ''} ${u.vehicleMake ?? ''} ${u.vehicleModel ?? ''} · ${u.vehiclePlate ?? ''}`
+                      : u.vehiclePlate
+                        ? `Passenger (Expired) · ${u.vehicleColor ?? ''} ${u.vehicleMake ?? ''} ${u.vehicleModel ?? ''} · ${u.vehiclePlate}`
+                        : 'Passenger'}
+                  </div>
+                </div>
+
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                    u.passInfo.status === 'active'
+                      ? 'bg-emerald-100 text-brand-800'
+                      : u.passInfo.status === 'trial'
+                        ? 'bg-amber-100 text-amber-900'
+                        : u.passInfo.status === 'expired'
+                          ? 'bg-rose-100 text-rose-800'
+                          : 'bg-zinc-200 text-zinc-700'
+                  }`}
+                >
+                  {u.passInfo.planLabel}
+                  {u.passInfo.isActive ? ` · ${u.passInfo.daysLeft}d` : ''}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto scroll-x-strip pb-1 whitespace-nowrap sm:flex-wrap">
+                <button
+                  type="button"
+                  disabled={busyId !== null}
+                  onClick={() => handleUserAction(u.id, 'grant_monthly')}
+                  className="px-2.5 py-1 rounded-lg bg-brand-700 text-white text-[11px] font-semibold hover:bg-brand-800 shrink-0"
+                >
+                  +30d (R100)
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId !== null}
+                  onClick={() => handleUserAction(u.id, 'grant_weekly')}
+                  className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-semibold hover:bg-amber-700 shrink-0"
+                >
+                  +7d (R30)
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId !== null}
+                  onClick={() => handleUserAction(u.id, 'grant_trial')}
+                  className="px-2.5 py-1 rounded-lg border border-zinc-300 bg-white text-zinc-700 text-[11px] font-semibold hover:bg-zinc-100 shrink-0"
+                >
+                  7d Trial
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId !== null}
+                  onClick={() => handleUserAction(u.id, 'expire')}
+                  className="px-2.5 py-1 rounded-lg border border-rose-200 bg-white text-rose-700 text-[11px] font-semibold hover:bg-rose-50 shrink-0"
+                >
+                  Expire
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId !== null}
+                  onClick={() => handleUserAction(u.id, 'toggle_verified')}
+                  className="px-2.5 py-1 rounded-lg border border-zinc-300 bg-white text-zinc-700 text-[11px] font-semibold hover:bg-zinc-100 shrink-0"
+                >
+                  {u.idVerified && u.licenseVerified ? 'Unverify' : 'Verify ID'}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId !== null}
+                  onClick={() => handleDirectUserErasure(u.id, u.name)}
+                  className="px-2.5 py-1 rounded-lg bg-rose-700 text-white text-[11px] font-semibold hover:bg-rose-800 inline-flex items-center gap-1 shrink-0"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  Erase Data (POPIA)
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* All Recent Payments */}
+      <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-2.5">
+        <h2 className="font-bold text-sm text-zinc-900">
+          All Pass Transactions ({allPayments.length})
+        </h2>
+        <div className="space-y-1.5 max-h-[45dvh] scroll-y-panel pr-1">
+          {allPayments.map((p) => (
+            <div
+              key={p.id}
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs p-2.5 rounded-xl bg-zinc-50 border border-zinc-200/70"
+            >
+              <div className="min-w-0 break-words">
+                <span className="font-semibold text-zinc-900">{p.userName}</span> · R
+                {p.amountZar} · <span className="font-mono">{p.reference}</span> (
+                {p.provider.toUpperCase()})
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[11px] font-bold capitalize ${
+                  p.status === 'paid'
+                    ? 'bg-emerald-100 text-brand-800'
+                    : p.status === 'pending_eft'
+                      ? 'bg-amber-100 text-amber-900'
+                      : 'bg-zinc-200 text-zinc-700'
+                }`}
+              >
+                {p.status.replace('_', ' ')}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

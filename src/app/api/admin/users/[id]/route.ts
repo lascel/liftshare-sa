@@ -1,0 +1,77 @@
+import { NextResponse } from 'next/server';
+import { getAdminUsername, isAdminAuthenticated } from '@/lib/adminAuth';
+import { getDriverPassInfo } from '@/lib/billing';
+import { adminUpdateDriverPass, executePopiaUserErasure } from '@/lib/db';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const ALLOWED_ACTIONS = new Set([
+  'grant_monthly',
+  'grant_weekly',
+  'grant_trial',
+  'expire',
+  'toggle_verified',
+]);
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    if (!(await isAdminAuthenticated())) {
+      return NextResponse.json({ error: 'Admin authentication required' }, { status: 401 });
+    }
+
+    const { id } = await context.params;
+    const body = (await request.json()) as { action?: unknown };
+    const action = typeof body.action === 'string' ? body.action : '';
+
+    if (!ALLOWED_ACTIONS.has(action)) {
+      return NextResponse.json({ error: 'Invalid admin user action' }, { status: 400 });
+    }
+
+    const user = await adminUpdateDriverPass(
+      id,
+      action as 'grant_monthly' | 'grant_weekly' | 'grant_trial' | 'expire' | 'toggle_verified'
+    );
+    if (!user) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+
+    return NextResponse.json({
+      user: {
+        ...user,
+        passInfo: getDriverPassInfo(user),
+      },
+    });
+  } catch (err) {
+    console.error('PATCH /api/admin/users/[id] failed:', err);
+    return NextResponse.json({ error: 'Failed to update user pass' }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    if (!(await isAdminAuthenticated())) {
+      return NextResponse.json({ error: 'Admin authentication required' }, { status: 401 });
+    }
+
+    const { id } = await context.params;
+    const result = await executePopiaUserErasure(id, getAdminUsername());
+    if (!result) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+
+    return NextResponse.json(result);
+  } catch (err) {
+    console.error('DELETE /api/admin/users/[id] failed:', err);
+    return NextResponse.json(
+      { error: 'Failed to execute POPIA erasure' },
+      { status: 500 }
+    );
+  }
+}

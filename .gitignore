@@ -1,0 +1,17 @@
+node_modules/
+.next/
+data/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+credentials.json
+LIFTSHARE_VPS_DEPLOYMENT_PLAN.md
+*.db
+*.db-*
+*.sqlite*
+tsconfig.tsbuildinfo
+.DS_Store
+npm-debug.log*
