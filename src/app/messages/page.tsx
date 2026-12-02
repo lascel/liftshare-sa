@@ -1,14 +1,49 @@
 import Link from 'next/link';
 import { ArrowRight, Calendar, MessageCircle } from 'lucide-react';
 import { listRequestsForUser } from '@/lib/db';
-import { getCurrentUser } from '@/lib/session';
+import { getOptionalCurrentUser } from '@/lib/session';
 import { formatTripDate } from '@/lib/towns';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export default async function MessagesPage() {
-  const currentUser = await getCurrentUser();
+  const currentUser = await getOptionalCurrentUser();
+  if (!currentUser) {
+    return (
+      <div className="space-y-4">
+        <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4">
+          <h1 className="text-lg font-bold text-zinc-900">Messages &amp; Seat Requests</h1>
+          <p className="text-xs text-zinc-500">
+            Create a profile to coordinate pickup spots, agree on fuel contribution, and
+            message drivers or passengers.
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-zinc-200 p-8 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-brand-50 text-brand-700 flex items-center justify-center mx-auto">
+            <MessageCircle className="w-6 h-6" />
+          </div>
+          <div>
+            <h2 className="font-semibold text-zinc-900 text-sm">
+              Register a Profile to View Messages
+            </h2>
+            <p className="text-xs text-zinc-500 mt-1">
+              Once you register on the Profile page, your ride chats and seat requests
+              will appear here.
+            </p>
+          </div>
+          <Link
+            href="/profile#register-driver"
+            className="inline-block px-4 py-2 rounded-xl bg-brand-700 text-white text-xs font-semibold hover:bg-brand-800"
+          >
+            Create Profile
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   const requests = await listRequestsForUser(currentUser.id);
 
   return (

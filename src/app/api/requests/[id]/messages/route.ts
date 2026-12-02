@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { addChatMessage, buildRequestWithDetails } from '@/lib/db';
 import { notifyUserAsync } from '@/lib/push';
-import { getCurrentUser } from '@/lib/session';
+import { getOptionalCurrentUser } from '@/lib/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,7 +19,13 @@ export async function POST(
 ) {
   try {
     const { id } = await context.params;
-    const currentUser = await getCurrentUser();
+    const currentUser = await getOptionalCurrentUser();
+    if (!currentUser) {
+      return NextResponse.json(
+        { error: 'Please register a profile first on the Profile page.' },
+        { status: 401 }
+      );
+    }
     const reqDetails = await buildRequestWithDetails(id);
 
     if (!reqDetails) {

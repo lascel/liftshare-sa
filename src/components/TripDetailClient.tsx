@@ -37,7 +37,7 @@ import type {
 
 interface TripDetailClientProps {
   trip: TripWithDriver;
-  currentUser: User;
+  currentUser: User | null;
   existingRequests: RideRequestWithDetails[];
 }
 
@@ -47,14 +47,15 @@ export function TripDetailClient({
   existingRequests,
 }: TripDetailClientProps) {
   const router = useRouter();
-  const isOwner = trip.driverId === currentUser.id;
-  const myExistingRequest = !isOwner
-    ? existingRequests.find(
-        (r) =>
-          r.passengerId === currentUser.id &&
-          (r.status === 'pending' || r.status === 'confirmed')
-      )
-    : undefined;
+  const isOwner = Boolean(currentUser && trip.driverId === currentUser.id);
+  const myExistingRequest =
+    currentUser && !isOwner
+      ? existingRequests.find(
+          (r) =>
+            r.passengerId === currentUser.id &&
+            (r.status === 'pending' || r.status === 'confirmed')
+        )
+      : undefined;
 
   const [tripOption, setTripOption] = useState<TripOption>(
     trip.isReturn ? 'return' : 'one_way'
@@ -451,6 +452,22 @@ export function TripDetailClient({
       ) : trip.seatsAvailable <= 0 ? (
         <section className="bg-zinc-100 border border-zinc-200 rounded-2xl p-4 text-center text-xs text-zinc-600 font-medium">
           All seats on this trip are currently filled.
+        </section>
+      ) : !currentUser ? (
+        <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-5 text-center space-y-2.5">
+          <h2 className="font-bold text-sm text-zinc-900">
+            Create a Profile to Request This Seat
+          </h2>
+          <p className="text-xs text-zinc-600">
+            Passengers ride free — register your name &amp; mobile number in 20 seconds
+            to message {trip.driver.name.split(' ')[0]}.
+          </p>
+          <Link
+            href="/profile#register-driver"
+            className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold transition"
+          >
+            Register Free to Request Seat
+          </Link>
         </section>
       ) : (
         <form

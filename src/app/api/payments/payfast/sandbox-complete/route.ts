@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { buildPayFastSignature, getPayFastConfig } from '@/lib/billing';
 import { approvePaymentAndExtendPass, getPaymentByReference } from '@/lib/db';
 import { notifyUserAsync } from '@/lib/push';
-import { getCurrentUser } from '@/lib/session';
+import { getOptionalCurrentUser } from '@/lib/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,7 +18,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const currentUser = await getCurrentUser();
+    const currentUser = await getOptionalCurrentUser();
+    if (!currentUser) {
+      return NextResponse.json(
+        { error: 'Please register a profile first on the Profile page.' },
+        { status: 401 }
+      );
+    }
     const body = (await request.json()) as { reference?: unknown };
     const reference =
       typeof body.reference === 'string' ? body.reference.trim() : '';

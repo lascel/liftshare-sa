@@ -22,6 +22,7 @@ export default function ProfilePage() {
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
+  const [payfastSandbox, setPayfastSandbox] = useState(false);
   const [loading, setLoading] = useState(true);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,14 +60,27 @@ export default function ProfilePage() {
     try {
       const res = await fetch('/api/users', { cache: 'no-store' });
       if (res.ok) {
-        const data = (await res.json()) as { currentUser: User; users: User[] };
+        const data = (await res.json()) as {
+          currentUser: User | null;
+          users: User[];
+          payfastSandbox?: boolean;
+        };
         setCurrentUser(data.currentUser);
         setUsers(data.users);
-        setVehicleMake(data.currentUser.vehicleMake ?? '');
-        setVehicleModel(data.currentUser.vehicleModel ?? '');
-        setVehicleColor(data.currentUser.vehicleColor ?? '');
-        setVehiclePlate(data.currentUser.vehiclePlate ?? '');
-        setBio(data.currentUser.bio ?? '');
+        setPayfastSandbox(Boolean(data.payfastSandbox));
+        if (data.currentUser) {
+          setVehicleMake(data.currentUser.vehicleMake ?? '');
+          setVehicleModel(data.currentUser.vehicleModel ?? '');
+          setVehicleColor(data.currentUser.vehicleColor ?? '');
+          setVehiclePlate(data.currentUser.vehiclePlate ?? '');
+          setBio(data.currentUser.bio ?? '');
+        } else {
+          setVehicleMake('');
+          setVehicleModel('');
+          setVehicleColor('');
+          setVehiclePlate('');
+          setBio('');
+        }
       }
     } finally {
       setLoading(false);
@@ -189,7 +203,7 @@ export default function ProfilePage() {
         if (!payRes.ok || !payData.payfastUrl || !payData.fields) {
           setError(
             payData.error ??
-              'Account created, but PayFast Sandbox checkout could not start. You can retry on /billing.'
+              `Account created, but ${payfastSandbox ? 'PayFast Sandbox' : 'PayFast'} checkout could not start. You can retry on /billing.`
           );
           await loadData();
           return;
@@ -259,7 +273,7 @@ export default function ProfilePage() {
     }
   }
 
-  if (loading || !currentUser) {
+  if (loading) {
     return (
       <div className="bg-white rounded-2xl border border-zinc-200 p-6 text-center text-xs text-zinc-500">
         Loading profile...
@@ -280,8 +294,22 @@ export default function ProfilePage() {
         </div>
       )}
 
+      {!currentUser && (
+        <section className="bg-brand-50 border border-brand-200 rounded-2xl p-4 space-y-1.5">
+          <h1 className="text-base font-bold text-brand-900">
+            Welcome to LiftShare SA
+          </h1>
+          <p className="text-xs text-brand-900/90 leading-relaxed">
+            No profiles exist on this server yet — create your first driver or
+            passenger profile below to start sharing lifts.
+          </p>
+        </section>
+      )}
+
       {/* Active Profile Card */}
-      <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-3">
+      {currentUser && (
+        <>
+          <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-12 h-12 rounded-full bg-brand-700 text-white font-bold text-base flex items-center justify-center">
@@ -451,6 +479,8 @@ export default function ProfilePage() {
           Save Profile Changes
         </button>
       </form>
+        </>
+      )}
 
       {/* Register New User */}
       <form
@@ -538,7 +568,8 @@ export default function ProfilePage() {
 
             <div className="p-3 rounded-xl bg-brand-50/70 border border-brand-200 space-y-2">
               <div className="text-xs font-bold text-brand-900">
-                Driver Registration Payment Plan (PayFast Sandbox)
+                Driver Registration Payment Plan (
+                {payfastSandbox ? 'PayFast Sandbox' : 'PayFast'})
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {(
@@ -551,12 +582,12 @@ export default function ProfilePage() {
                     {
                       id: 'monthly_100',
                       title: 'R100 / 30 days',
-                      sub: 'PayFast Sandbox · Unlimited',
+                      sub: `${payfastSandbox ? 'PayFast Sandbox' : 'PayFast Live'} · Unlimited`,
                     },
                     {
                       id: 'weekly_30',
                       title: 'R30 / 7 days',
-                      sub: 'PayFast Sandbox · Occasional',
+                      sub: `${payfastSandbox ? 'PayFast Sandbox' : 'PayFast Live'} · Occasional`,
                     },
                   ] as const
                 ).map((opt) => (
@@ -581,7 +612,11 @@ export default function ProfilePage() {
                   type="email"
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
-                  placeholder="Email for PayFast receipt (optional — uses PayFast sandbox test email if blank)"
+                  placeholder={
+                    payfastSandbox
+                      ? 'Email for PayFast receipt (optional — uses PayFast sandbox test email if blank)'
+                      : 'Email for PayFast receipt (recommended)'
+                  }
                   className="w-full h-9 px-3 rounded-xl border border-brand-200 bg-white text-xs"
                 />
               )}
@@ -615,16 +650,17 @@ export default function ProfilePage() {
           {registering
             ? 'Preparing Account & PayFast...'
             : newIsDriver && newDriverPlan !== 'trial'
-              ? `Register & Pay R${newDriverPlan === 'monthly_100' ? 100 : 30} on PayFast Sandbox`
+              ? `Register & Pay R${newDriverPlan === 'monthly_100' ? 100 : 30} via ${payfastSandbox ? 'PayFast Sandbox' : 'PayFast'}`
               : 'Create & Switch to Account'}
         </button>
       </form>
 
       {/* POPIA Data Rights & Removal Request */}
-      <section
-        id="popia-rights"
-        className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-3"
-      >
+      {currentUser && (
+        <section
+          id="popia-rights"
+          className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-3"
+        >
         <div className="flex items-start justify-between gap-2">
           <div>
             <h2 className="font-bold text-sm text-zinc-900 flex items-center gap-1.5">
@@ -704,7 +740,8 @@ export default function ProfilePage() {
             </button>
           </form>
         )}
-      </section>
+        </section>
+      )}
     </div>
   );
 }

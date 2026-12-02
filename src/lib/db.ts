@@ -240,10 +240,36 @@ async function initSchema(client: PoolClient): Promise<void> {
 }
 
 async function seedIfEmpty(client: PoolClient): Promise<void> {
-  const res = await client.query<{ cnt: string }>('SELECT COUNT(*) AS cnt FROM users');
-  if (Number(res.rows[0]?.cnt ?? 0) > 0) return;
-
   const now = new Date().toISOString();
+  const seedFlagRes = await client.query<{ value: string }>(
+    "SELECT value FROM app_settings WHERE key = 'initial_seed_completed' LIMIT 1"
+  );
+  if (seedFlagRes.rows.length > 0) {
+    return;
+  }
+
+  const [usersRes, paymentsRes, popiaRes] = await Promise.all([
+    client.query<{ cnt: string }>('SELECT COUNT(*) AS cnt FROM users'),
+    client.query<{ cnt: string }>('SELECT COUNT(*) AS cnt FROM payments'),
+    client.query<{ cnt: string }>('SELECT COUNT(*) AS cnt FROM popia_erasure_requests'),
+  ]);
+  const hasExistingData =
+    Number(usersRes.rows[0]?.cnt ?? 0) > 0 ||
+    Number(paymentsRes.rows[0]?.cnt ?? 0) > 0 ||
+    Number(popiaRes.rows[0]?.cnt ?? 0) > 0;
+
+  if (hasExistingData) {
+    await client.query(
+      `
+      INSERT INTO app_settings (key, value, updated_at)
+      VALUES ('initial_seed_completed', '1', $1)
+      ON CONFLICT (key) DO NOTHING
+    `,
+      [now]
+    );
+    return;
+  }
+
   const today = getRelativeIsoDate(0);
   const tomorrow = getRelativeIsoDate(1);
   const inTwoDays = getRelativeIsoDate(2);
@@ -530,6 +556,15 @@ async function seedIfEmpty(client: PoolClient): Promise<void> {
       0,
       now,
     ]
+  );
+
+  await client.query(
+    `
+    INSERT INTO app_settings (key, value, updated_at)
+    VALUES ('initial_seed_completed', '1', $1)
+    ON CONFLICT (key) DO NOTHING
+  `,
+    [now]
   );
 }
 

@@ -9,7 +9,7 @@ import {
 } from '@/lib/db';
 import { getTownCoords } from '@/lib/location';
 import { publishTripToFacebookAsync } from '@/lib/facebook';
-import { getCurrentUser } from '@/lib/session';
+import { getOptionalCurrentUser } from '@/lib/session';
 import type { PricingMode, TripFilters } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -60,7 +60,13 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const currentUser = await getCurrentUser();
+    const currentUser = await getOptionalCurrentUser();
+    if (!currentUser) {
+      return NextResponse.json(
+        { error: 'Please register a profile first on the Profile page.' },
+        { status: 401 }
+      );
+    }
     const body = (await request.json()) as Record<string, unknown>;
 
     const origin = typeof body.origin === 'string' ? body.origin.trim() : '';

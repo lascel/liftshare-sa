@@ -1,13 +1,19 @@
 import { NextResponse } from 'next/server';
 import { requestPopiaErasure } from '@/lib/db';
-import { getCurrentUser } from '@/lib/session';
+import { getOptionalCurrentUser } from '@/lib/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
   try {
-    const currentUser = await getCurrentUser();
+    const currentUser = await getOptionalCurrentUser();
+    if (!currentUser) {
+      return NextResponse.json(
+        { error: 'Please register a profile first on the Profile page.' },
+        { status: 401 }
+      );
+    }
     const body = (await request.json().catch(() => ({}))) as {
       reason?: unknown;
     };

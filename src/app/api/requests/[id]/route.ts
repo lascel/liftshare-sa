@@ -6,7 +6,7 @@ import {
 } from '@/lib/db';
 import { notifyUserAsync } from '@/lib/push';
 import { syncTripFacebookPostAsync } from '@/lib/facebook';
-import { getCurrentUser } from '@/lib/session';
+import { getOptionalCurrentUser } from '@/lib/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,7 +17,13 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
-    const currentUser = await getCurrentUser();
+    const currentUser = await getOptionalCurrentUser();
+    if (!currentUser) {
+      return NextResponse.json(
+        { error: 'Please register a profile first on the Profile page.' },
+        { status: 401 }
+      );
+    }
     const reqDetails = await buildRequestWithDetails(id);
 
     if (!reqDetails) {
@@ -44,7 +50,13 @@ export async function PATCH(
 ) {
   try {
     const { id } = await context.params;
-    const currentUser = await getCurrentUser();
+    const currentUser = await getOptionalCurrentUser();
+    if (!currentUser) {
+      return NextResponse.json(
+        { error: 'Please register a profile first on the Profile page.' },
+        { status: 401 }
+      );
+    }
     const reqDetails = await buildRequestWithDetails(id);
 
     if (!reqDetails) {

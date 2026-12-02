@@ -7,7 +7,7 @@ import {
   getPayFastConfig,
 } from '@/lib/billing';
 import { createPayment } from '@/lib/db';
-import { getCurrentUser } from '@/lib/session';
+import { getOptionalCurrentUser } from '@/lib/session';
 import type { DriverPlanId } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -15,7 +15,13 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
   try {
-    const currentUser = await getCurrentUser();
+    const currentUser = await getOptionalCurrentUser();
+    if (!currentUser) {
+      return NextResponse.json(
+        { error: 'Please register a profile first on the Profile page.' },
+        { status: 401 }
+      );
+    }
     const body = (await request.json()) as Record<string, unknown>;
 
     const planId: DriverPlanId =

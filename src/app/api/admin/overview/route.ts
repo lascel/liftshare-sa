@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { buildAdminAnalytics } from '@/lib/adminAnalytics';
 import { isAdminAuthenticated } from '@/lib/adminAuth';
 import { getDriverPassInfo } from '@/lib/billing';
 import {
@@ -38,16 +39,19 @@ export async function GET() {
 
     const activeDriversCount = users.filter((u) => u.passInfo.isActive).length;
     const pendingPopiaCount = popiaRequests.filter((r) => r.status === 'pending').length;
+    const analytics = buildAdminAnalytics(rawUsers, allPayments, activeDriversCount);
 
     return NextResponse.json({
       authenticated: true,
       stats: {
         totalCollectedZar,
+        totalUsersCount: users.length,
         activeDriversCount,
         pendingEftCount: pendingPayments.length,
-        totalDriversCount: users.filter((u) => u.isDriver).length,
+        totalDriversCount: analytics.summary.totalDrivers,
         pendingPopiaCount,
       },
+      analytics,
       pendingPayments,
       allPayments,
       users,

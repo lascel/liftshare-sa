@@ -6,14 +6,24 @@ import {
   upsertPushSubscription,
 } from '@/lib/db';
 import { getPublicVapidKey } from '@/lib/push';
-import { getCurrentUser } from '@/lib/session';
+import { getOptionalCurrentUser } from '@/lib/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const currentUser = await getCurrentUser();
+    const currentUser = await getOptionalCurrentUser();
+    if (!currentUser) {
+      const publicKey = await getPublicVapidKey();
+      return NextResponse.json({
+        publicKey,
+        subscribed: false,
+        subscriptionCount: 0,
+        currentUserId: null,
+      });
+    }
+
     const [publicKey, subscriptionCount] = await Promise.all([
       getPublicVapidKey(),
       countPushSubscriptionsForUser(currentUser.id),
@@ -36,7 +46,13 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const currentUser = await getCurrentUser();
+    const currentUser = await getOptionalCurrentUser();
+    if (!currentUser) {
+      return NextResponse.json(
+        { error: 'Please register a profile first to manage push notifications.' },
+        { status: 401 }
+      );
+    }
     const body = (await request.json()) as {
       endpoint?: unknown;
       p256dh?: unknown;
@@ -109,7 +125,13 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const currentUser = await getCurrentUser();
+    const currentUser = await getOptionalCurrentUser();
+    if (!currentUser) {
+      return NextResponse.json(
+        { error: 'Please register a profile first to manage push notifications.' },
+        { status: 401 }
+      );
+    }
     let endpoint = '';
     let all = false;
 

@@ -15,12 +15,35 @@ export async function POST(request: Request) {
       pfData[key] = val;
     }
 
-    const receivedSig = (pfData.signature ?? '').toLowerCase();
     const pf = getPayFastConfig();
+    if (
+      (!pf.sandbox || pfData.merchant_id) &&
+      pf.merchantId &&
+      (pfData.merchant_id ?? '').trim() !== pf.merchantId
+    ) {
+      return NextResponse.json({ error: 'Invalid PayFast merchant ID' }, { status: 400 });
+    }
+
+    const receivedSig = (pfData.signature ?? '').toLowerCase();
     const expectedSig = buildPayFastSignature(pfData, pf.passphrase).toLowerCase();
 
     if (!receivedSig || receivedSig !== expectedSig) {
       return NextResponse.json({ error: 'Invalid PayFast signature' }, { status: 400 });
+    }
+
+    if (!pf.sandbox) {
+      const validateRes = await fetch(pf.validateUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: rawBody,
+      });
+      const validateText = (await validateRes.text()).trim().toUpperCase();
+      if (!validateRes.ok || validateText !== 'VALID') {
+        return NextResponse.json(
+          { error: 'PayFast server validation failed' },
+          { status: 400 }
+        );
+      }
     }
 
     const reference = pfData.m_payment_id ?? '';

@@ -20,6 +20,8 @@ import type {
   PopiaErasureRequest,
   User,
 } from '@/lib/types';
+import { AdminAnalyticsCharts } from '@/components/AdminAnalyticsCharts';
+import type { AdminAnalytics } from '@/lib/adminAnalytics';
 
 interface AdminUserRow extends User {
   passInfo: DriverPassInfo;
@@ -29,11 +31,13 @@ interface AdminOverview {
   authenticated: boolean;
   stats?: {
     totalCollectedZar: number;
+    totalUsersCount?: number;
     activeDriversCount: number;
     pendingEftCount: number;
     totalDriversCount: number;
     pendingPopiaCount?: number;
   };
+  analytics?: AdminAnalytics;
   pendingPayments?: Payment[];
   allPayments?: Payment[];
   users?: AdminUserRow[];
@@ -303,7 +307,7 @@ export default function AdminPage() {
       )}
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
         <div className="bg-white rounded-2xl border border-zinc-200 p-3.5">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500">
             <Wallet className="w-3.5 h-3.5 text-brand-700" />
@@ -317,6 +321,16 @@ export default function AdminPage() {
         <div className="bg-white rounded-2xl border border-zinc-200 p-3.5">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500">
             <Users className="w-3.5 h-3.5 text-brand-700" />
+            Total Users
+          </div>
+          <div className="text-xl font-extrabold text-zinc-900 mt-1">
+            {stats.totalUsersCount ?? users.length}
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-zinc-200 p-3.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500">
+            <Users className="w-3.5 h-3.5 text-amber-600" />
             Active Passes
           </div>
           <div className="text-xl font-extrabold text-zinc-900 mt-1">
@@ -334,7 +348,7 @@ export default function AdminPage() {
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-zinc-200 p-3.5">
+        <div className="bg-white rounded-2xl border border-zinc-200 p-3.5 col-span-2 sm:col-span-1">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500">
             <UserX className="w-3.5 h-3.5 text-rose-600" />
             POPIA Requests
@@ -344,6 +358,9 @@ export default function AdminPage() {
           </div>
         </div>
       </div>
+
+      {/* Growth & Fee Analytics Charts */}
+      {data.analytics && <AdminAnalyticsCharts analytics={data.analytics} />}
 
       {/* Facebook Page Auto-Post Sync */}
       {fbData && (

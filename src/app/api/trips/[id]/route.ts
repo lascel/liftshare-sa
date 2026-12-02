@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { deleteTrip, getTripById, listRequestsForTrip } from '@/lib/db';
 import { deleteFacebookPostsAsync } from '@/lib/facebook';
-import { getCurrentUser } from '@/lib/session';
+import { getOptionalCurrentUser } from '@/lib/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,7 +17,11 @@ export async function GET(
       return NextResponse.json({ error: 'Trip not found' }, { status: 404 });
     }
 
-    const currentUser = await getCurrentUser();
+    const currentUser = await getOptionalCurrentUser();
+    if (!currentUser) {
+      return NextResponse.json({ trip, requests: [] });
+    }
+
     const allRequests = await listRequestsForTrip(id);
     const visibleRequests =
       currentUser.id === trip.driverId
@@ -42,7 +46,13 @@ export async function DELETE(
       return NextResponse.json({ error: 'Trip not found' }, { status: 404 });
     }
 
-    const currentUser = await getCurrentUser();
+    const currentUser = await getOptionalCurrentUser();
+    if (!currentUser) {
+      return NextResponse.json(
+        { error: 'Please register a profile first on the Profile page.' },
+        { status: 401 }
+      );
+    }
     if (trip.driverId !== currentUser.id) {
       return NextResponse.json(
         { error: 'Only the trip driver can cancel or delete this trip.' },

@@ -1,19 +1,27 @@
 import { NextResponse } from 'next/server';
+import { getPayFastConfig } from '@/lib/billing';
 import {
   createUser,
   getUserById,
   listUsers,
   updateUserProfile,
 } from '@/lib/db';
-import { getCurrentUser, SESSION_COOKIE_NAME } from '@/lib/session';
+import { getOptionalCurrentUser, SESSION_COOKIE_NAME } from '@/lib/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const [currentUser, users] = await Promise.all([getCurrentUser(), listUsers()]);
-    return NextResponse.json({ currentUser, users });
+    const [currentUser, users] = await Promise.all([
+      getOptionalCurrentUser(),
+      listUsers(),
+    ]);
+    return NextResponse.json({
+      currentUser,
+      users,
+      payfastSandbox: getPayFastConfig().sandbox,
+    });
   } catch (err) {
     console.error('GET /api/users failed:', err);
     return NextResponse.json({ error: 'Failed to load users' }, { status: 500 });
@@ -119,7 +127,13 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const currentUser = await getCurrentUser();
+    const currentUser = await getOptionalCurrentUser();
+    if (!currentUser) {
+      return NextResponse.json(
+        { error: 'Please register a profile first.' },
+        { status: 401 }
+      );
+    }
     const body = (await request.json()) as Record<string, unknown>;
 
     const name =

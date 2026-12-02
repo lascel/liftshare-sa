@@ -37,7 +37,10 @@ export function AppShell({ children }: AppShellProps) {
         fetch('/api/requests', { cache: 'no-store' }),
       ]);
       if (uRes.ok) {
-        const uData = (await uRes.json()) as { currentUser: User; users: User[] };
+        const uData = (await uRes.json()) as {
+          currentUser: User | null;
+          users: User[];
+        };
         setCurrentUser(uData.currentUser);
         setUsers(uData.users);
       }
@@ -156,11 +159,13 @@ export function AppShell({ children }: AppShellProps) {
             >
               <span className="w-2 h-2 rounded-full bg-amber-300 shrink-0" />
               <span className="truncate">
-                {currentUser ? currentUser.name.split(' ')[0] : 'Loading'}
+                {currentUser ? currentUser.name.split(' ')[0] : 'Register'}
               </span>
-              <span className="text-[10px] text-emerald-100/90 uppercase hidden sm:inline">
-                {currentUser?.isDriver ? 'Driver' : 'Rider'}
-              </span>
+              {currentUser && (
+                <span className="text-[10px] text-emerald-100/90 uppercase hidden sm:inline">
+                  {currentUser.isDriver ? 'Driver' : 'Rider'}
+                </span>
+              )}
             </button>
 
             {showUserMenu && (
@@ -174,7 +179,12 @@ export function AppShell({ children }: AppShellProps) {
                     Switch Demo Account
                   </div>
                   <div className="space-y-1 max-h-[55dvh] scroll-y-panel pr-0.5">
-                    {users.map((u) => {
+                    {users.length === 0 ? (
+                      <div className="px-2.5 py-2 text-xs text-zinc-500">
+                        No profiles registered yet — create one below.
+                      </div>
+                    ) : (
+                      users.map((u) => {
                       const active = currentUser?.id === u.id;
                       return (
                         <button
@@ -195,7 +205,8 @@ export function AppShell({ children }: AppShellProps) {
                           {active && <CheckCircle2 className="w-4 h-4 text-brand-700 shrink-0" />}
                         </button>
                       );
-                    })}
+                      })
+                    )}
                   </div>
                   <div className="border-t border-zinc-100 mt-1.5 pt-1.5 space-y-0.5">
                     <Link
