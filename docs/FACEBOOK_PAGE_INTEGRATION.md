@@ -41,3 +41,20 @@ LiftShare SA automatically formats and publishes POPIA-safe ride listings to the
    ```
 5. After deploying HTTPS on `https://www.liftshare-sa.co.za`, test a `/trips/<id>` URL in the **Meta Sharing Debugger** (`https://developers.facebook.com/tools/debug/`) to verify rich link card rendering.
 6. Use the **Facebook Page Auto-Post** card inside `/admin` to copy formatted posts into local town lift-club Groups or retry/trigger Page publishing for any trip.
+
+---
+
+## 3. Local Windows Docker Setup (DPAPI Encrypted Token Store)
+
+To avoid keeping plaintext Facebook tokens on disk in local `.env` files:
+
+1. Save your token encrypted with Windows DPAPI (stored outside the repo under `%LOCALAPPDATA%\LiftShareSA\`):
+   ```powershell
+   .\scripts\set-facebook-secret.ps1 -PageId "<YOUR_PAGE_ID>"
+   ```
+2. Start or rebuild Docker with the encrypted token injected into container memory:
+   ```powershell
+   .\scripts\start-docker-with-secrets.ps1
+   # Or with rebuild:
+   .\scripts\start-docker-with-secrets.ps1 -Build
+   ```

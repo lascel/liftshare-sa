@@ -9,12 +9,13 @@ import {
   formatTripFacebookPost,
   getFacebookConfig,
   publishTripToFacebook,
+  verifyFacebookConnection,
 } from '@/lib/facebook';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     if (!(await isAdminAuthenticated())) {
       return NextResponse.json(
@@ -24,9 +25,12 @@ export async function GET() {
     }
 
     const cfg = getFacebookConfig();
-    const [stats, allTrips] = await Promise.all([
+    const verify = new URL(request.url).searchParams.get('verify') === '1';
+
+    const [stats, allTrips, connection] = await Promise.all([
       getFacebookSyncStats(),
       listTrips({ sort: 'soonest' }),
+      verify ? verifyFacebookConnection() : Promise.resolve(undefined),
     ]);
 
     const trips = allTrips.slice(0, 12).map((trip) => {
@@ -48,10 +52,11 @@ export async function GET() {
 
     return NextResponse.json({
       configured: cfg.enabled,
-      pageUrl: cfg.pageUrl,
+      pageUrl: connection?.pageUrl || cfg.pageUrl,
       graphVersion: cfg.graphVersion,
       stats,
       trips,
+      ...(connection ? { connection } : {}),
     });
   } catch (err) {
     console.error('GET /api/admin/facebook failed:', err);

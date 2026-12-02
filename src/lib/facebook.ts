@@ -22,6 +22,28 @@ export interface FacebookPublishResult {
   error?: string;
 }
 
+export interface FacebookConnectionCheck {
+  configured: boolean;
+  ok: boolean;
+  canPublish?: boolean;
+  pageId?: string;
+  pageName?: string;
+  pageUrl?: string;
+  missingPermissions?: string[];
+  error?: string;
+}
+
+interface ResolvedPageSession {
+  rawToken: string;
+  configuredPageId: string;
+  pageId: string;
+  pageToken: string;
+  pageName?: string;
+  pageUrl?: string;
+}
+
+let cachedSession: ResolvedPageSession | null = null;
+
 export function getFacebookConfig(): FacebookConfig {
   const pageId = process.env.FACEBOOK_PAGE_ID?.trim() || '';
   const pageAccessToken = process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim() || '';
@@ -39,6 +61,196 @@ export function getFacebookConfig(): FacebookConfig {
     pageUrl,
     appUrl,
     enabled: Boolean(pageId && pageAccessToken),
+  };
+}
+
+/**
+ * Resolves either a System User token or direct Page Access Token into
+ * the concrete numeric Page ID and Page-scoped access token.
+ * Never logs or exposes access_token values.
+ */
+async function resolvePageSession(
+  cfg: FacebookConfig
+): Promise<{ session?: ResolvedPageSession; error?: string }> {
+  if (!cfg.enabled) {
+    return {
+      error: 'FACEBOOK_PAGE_ID and FACEBOOK_PAGE_ACCESS_TOKEN are not configured.',
+    };
+  }
+
+  if (
+    cachedSession &&
+    cachedSession.rawToken === cfg.pageAccessToken &&
+    cachedSession.configuredPageId === cfg.pageId
+  ) {
+    return { session: cachedSession };
+  }
+
+  let directError = '';
+  try {
+    // Works cleanly for BOTH direct Page Access Tokens and User tokens on public/owned pages
+    const directRes = await fetch(
+      `https://graph.facebook.com/${cfg.graphVersion}/${encodeURIComponent(cfg.pageId)}?fields=id,name,link`,
+      {
+        headers: {
+          Authorization: `Bearer ${cfg.pageAccessToken}`,
+        },
+        cache: 'no-store',
+      }
+    );
+    const directJson = (await directRes.json()) as {
+      id?: string;
+      name?: string;
+      link?: string;
+      error?: { message?: string };
+    };
+
+    if (directRes.ok && directJson.id) {
+      // If using a User/System User token, try resolving a page-scoped access_token via /me/accounts (if available)
+      let pageToken = cfg.pageAccessToken;
+      try {
+        const acctsRes = await fetch(
+          `https://graph.facebook.com/${cfg.graphVersion}/me/accounts?fields=id,access_token`,
+          {
+            headers: {
+              Authorization: `Bearer ${cfg.pageAccessToken}`,
+            },
+            cache: 'no-store',
+          }
+        );
+        if (acctsRes.ok) {
+          const acctsJson = (await acctsRes.json()) as {
+            data?: Array<{ id?: string; access_token?: string }>;
+          };
+          const matched = (acctsJson.data ?? []).find((p) => p.id === directJson.id);
+          if (matched?.access_token) {
+            pageToken = matched.access_token;
+          }
+        }
+      } catch {
+        // Direct Page tokens do not expose /me/accounts; keep cfg.pageAccessToken
+      }
+
+      const resolved: ResolvedPageSession = {
+        rawToken: cfg.pageAccessToken,
+        configuredPageId: cfg.pageId,
+        pageId: directJson.id,
+        pageToken,
+        pageName: directJson.name,
+        pageUrl: directJson.link || cfg.pageUrl || undefined,
+      };
+      cachedSession = resolved;
+      return { session: resolved };
+    }
+    directError = directJson.error?.message || `Meta Graph HTTP ${directRes.status}`;
+  } catch (err) {
+    directError = err instanceof Error ? err.message : 'Meta Graph lookup failed';
+  }
+
+  try {
+    const accountsRes = await fetch(
+      `https://graph.facebook.com/${cfg.graphVersion}/me/accounts?fields=id,name,access_token,link`,
+      {
+        headers: {
+          Authorization: `Bearer ${cfg.pageAccessToken}`,
+        },
+        cache: 'no-store',
+      }
+    );
+    const accountsJson = (await accountsRes.json()) as {
+      data?: Array<{
+        id?: string;
+        name?: string;
+        access_token?: string;
+        link?: string;
+      }>;
+      error?: { message?: string };
+    };
+
+    const pages = Array.isArray(accountsJson.data) ? accountsJson.data : [];
+    const matched =
+      pages.find((p) => p.id === cfg.pageId) ||
+      (pages.length === 1 ? pages[0] : undefined);
+
+    if (accountsRes.ok && matched?.id) {
+      const resolved: ResolvedPageSession = {
+        rawToken: cfg.pageAccessToken,
+        configuredPageId: cfg.pageId,
+        pageId: matched.id,
+        pageToken: matched.access_token || cfg.pageAccessToken,
+        pageName: matched.name,
+        pageUrl: matched.link || cfg.pageUrl || undefined,
+      };
+      cachedSession = resolved;
+      return { session: resolved };
+    }
+
+    const fallbackErr = accountsJson.error?.message || directError || 'Unable to verify Facebook Page token';
+    return { error: fallbackErr };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : directError || 'Facebook connection error',
+    };
+  }
+}
+
+export async function verifyFacebookConnection(): Promise<FacebookConnectionCheck> {
+  const cfg = getFacebookConfig();
+  if (!cfg.enabled) {
+    return { configured: false, ok: false };
+  }
+
+  const resolved = await resolvePageSession(cfg);
+  if (!resolved.session) {
+    return {
+      configured: true,
+      ok: false,
+      pageId: cfg.pageId,
+      pageUrl: cfg.pageUrl || undefined,
+      error: resolved.error,
+    };
+  }
+
+  let canPublish: boolean | undefined = undefined;
+  const missingPermissions: string[] = [];
+  try {
+    const permsRes = await fetch(
+      `https://graph.facebook.com/${cfg.graphVersion}/me/permissions`,
+      {
+        headers: {
+          Authorization: `Bearer ${resolved.session.pageToken}`,
+        },
+        cache: 'no-store',
+      }
+    );
+    if (permsRes.ok) {
+      const permsJson = (await permsRes.json()) as {
+        data?: Array<{ permission?: string; status?: string }>;
+      };
+      const granted = new Set(
+        (permsJson.data ?? [])
+          .filter((p) => p.status === 'granted' && p.permission)
+          .map((p) => p.permission as string)
+      );
+      if (granted.size > 0) {
+        canPublish = granted.has('pages_manage_posts');
+        if (!canPublish) {
+          missingPermissions.push('pages_manage_posts');
+        }
+      }
+    }
+  } catch {
+    // Permission introspection optional
+  }
+
+  return {
+    configured: true,
+    ok: true,
+    canPublish,
+    pageId: resolved.session.pageId,
+    pageName: resolved.session.pageName,
+    pageUrl: resolved.session.pageUrl,
+    ...(missingPermissions.length > 0 ? { missingPermissions } : {}),
   };
 }
 
@@ -123,20 +335,32 @@ export async function publishTripToFacebook(
     };
   }
 
+  const resolved = await resolvePageSession(cfg);
+  if (!resolved.session) {
+    const safeMsg = resolved.error || 'Could not resolve Facebook Page access token.';
+    await setTripFacebookPostResult(trip.id, { error: safeMsg }).catch(() => undefined);
+    return {
+      ok: false,
+      preview: message,
+      link,
+      error: safeMsg,
+    };
+  }
+
   try {
-    const body = new URLSearchParams({
-      message,
-      access_token: cfg.pageAccessToken,
-    });
+    const body = new URLSearchParams({ message });
     if (isPublicLink) {
       body.set('link', link);
     }
 
     const res = await fetch(
-      `https://graph.facebook.com/${cfg.graphVersion}/${cfg.pageId}/feed`,
+      `https://graph.facebook.com/${cfg.graphVersion}/${encodeURIComponent(resolved.session.pageId)}/feed`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Authorization: `Bearer ${resolved.session.pageToken}`,
+        },
         body: body.toString(),
       }
     );
@@ -189,17 +413,22 @@ export async function syncTripFacebookPostStatus(
     return { ok: false, skipped: true };
   }
 
+  const resolved = await resolvePageSession(cfg);
+  if (!resolved.session) {
+    return { ok: false, error: resolved.error };
+  }
+
   try {
     const { message } = formatTripFacebookPost(trip, cfg.appUrl);
-    const body = new URLSearchParams({
-      message,
-      access_token: cfg.pageAccessToken,
-    });
+    const body = new URLSearchParams({ message });
     const res = await fetch(
-      `https://graph.facebook.com/${cfg.graphVersion}/${trip.facebookPostId}`,
+      `https://graph.facebook.com/${cfg.graphVersion}/${encodeURIComponent(trip.facebookPostId)}`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Authorization: `Bearer ${resolved.session.pageToken}`,
+        },
         body: body.toString(),
       }
     );
@@ -223,13 +452,18 @@ export async function deleteFacebookPostById(
     return { ok: false, skipped: true };
   }
 
+  const resolved = await resolvePageSession(cfg);
+  if (!resolved.session) {
+    return { ok: false };
+  }
+
   try {
     const res = await fetch(
-      `https://graph.facebook.com/${cfg.graphVersion}/${postId}`,
+      `https://graph.facebook.com/${cfg.graphVersion}/${encodeURIComponent(postId)}`,
       {
         method: 'DELETE',
         headers: {
-          Authorization: `Bearer ${cfg.pageAccessToken}`,
+          Authorization: `Bearer ${resolved.session.pageToken}`,
         },
       }
     );
