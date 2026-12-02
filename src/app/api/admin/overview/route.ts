@@ -2,10 +2,12 @@ import { NextResponse } from 'next/server';
 import { isAdminAuthenticated } from '@/lib/adminAuth';
 import { getDriverPassInfo } from '@/lib/billing';
 import {
+  getFacebookSyncStats,
   listPayments,
   listPopiaErasureRequests,
   listUsers,
 } from '@/lib/db';
+import { getFacebookConfig } from '@/lib/facebook';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,11 +19,13 @@ export async function GET() {
       return NextResponse.json({ authenticated: false });
     }
 
-    const [allPayments, rawUsers, popiaRequests] = await Promise.all([
+    const [allPayments, rawUsers, popiaRequests, fbStats] = await Promise.all([
       listPayments(),
       listUsers(),
       listPopiaErasureRequests(),
+      getFacebookSyncStats(),
     ]);
+    const fbCfg = getFacebookConfig();
 
     const pendingPayments = allPayments.filter((p) => p.status === 'pending_eft');
     const paidPayments = allPayments.filter((p) => p.status === 'paid');
@@ -48,6 +52,12 @@ export async function GET() {
       allPayments,
       users,
       popiaRequests,
+      facebook: {
+        configured: fbCfg.enabled,
+        pageUrl: fbCfg.pageUrl,
+        graphVersion: fbCfg.graphVersion,
+        ...fbStats,
+      },
     });
   } catch (err) {
     console.error('GET /api/admin/overview failed:', err);

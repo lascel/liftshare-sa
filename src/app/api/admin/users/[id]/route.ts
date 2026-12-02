@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
 import { getAdminUsername, isAdminAuthenticated } from '@/lib/adminAuth';
 import { getDriverPassInfo } from '@/lib/billing';
-import { adminUpdateDriverPass, executePopiaUserErasure } from '@/lib/db';
+import {
+  adminUpdateDriverPass,
+  executePopiaUserErasure,
+  listFacebookPostIdsForUser,
+} from '@/lib/db';
+import { deleteFacebookPostsAsync } from '@/lib/facebook';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -61,10 +66,12 @@ export async function DELETE(
     }
 
     const { id } = await context.params;
+    const fbPostIds = await listFacebookPostIdsForUser(id);
     const result = await executePopiaUserErasure(id, getAdminUsername());
     if (!result) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
+    deleteFacebookPostsAsync(fbPostIds);
 
     return NextResponse.json(result);
   } catch (err) {

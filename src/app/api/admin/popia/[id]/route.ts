@@ -3,8 +3,10 @@ import { getAdminUsername, isAdminAuthenticated } from '@/lib/adminAuth';
 import {
   executePopiaUserErasure,
   getPopiaErasureRequestById,
+  listFacebookPostIdsForUser,
   rejectPopiaErasureRequest,
 } from '@/lib/db';
+import { deleteFacebookPostsAsync } from '@/lib/facebook';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -37,10 +39,14 @@ export async function PATCH(
           { status: 409 }
         );
       }
+      const fbPostIds = await listFacebookPostIdsForUser(popiaReq.userId);
       const result = await executePopiaUserErasure(
         popiaReq.userId,
         getAdminUsername()
       );
+      if (result) {
+        deleteFacebookPostsAsync(fbPostIds);
+      }
       return NextResponse.json(result);
     }
 

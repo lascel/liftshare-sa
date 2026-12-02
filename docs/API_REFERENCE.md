@@ -21,7 +21,7 @@ User sessions use the `liftshare_user_id` cookie (`src/lib/session.ts`); Admin e
 | Method | Endpoint | Auth | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/trips` | Public | Filters upcoming trips (`origin`, `destination`, `date`, `tripType`, `onlyAvailable`, `sort=soonest\|nearest\|price_asc\|seats_desc`, `q`, `lat`, `lng`). |
-| `POST` | `/api/trips` | Active Driver | Publishes a lift. Returns `402 PASS_REQUIRED` if driver pass is expired or missing; saves inline vehicle details if provided on first trip. |
+| `POST` | `/api/trips` | Active Driver | Publishes a lift (including `shareToFacebook` opt-in flag). Returns `402 PASS_REQUIRED` if driver pass is expired or missing; asynchronously publishes POPIA-safe post to Facebook Page when configured. |
 | `GET` | `/api/trips/[id]` | Public | Loads single trip details and driver profile. |
 | `DELETE` | `/api/trips/[id]` | Trip Owner | Cancels a trip (`status = 'cancelled'`). |
 | `POST` | `/api/trips/[id]/requests` | Passenger Session | Creates a seat request + opening message, then fires a Web Push alert to `trip.driverId`. |
@@ -73,4 +73,6 @@ User sessions use the `liftshare_user_id` cookie (`src/lib/session.ts`); Admin e
 | `PATCH` | `/api/admin/users/[id]` | Admin Cookie | Actions: `grant_monthly`, `grant_weekly`, `grant_trial` (7d), `expire` (downgrades to Passenger), `toggle_verified`. |
 | `DELETE` | `/api/admin/users/[id]` | Admin Cookie | Immediately executes safe POPIA erasure for a user. |
 | `PATCH` | `/api/admin/payments/[id]` | Admin Cookie | Approves (`approve` -> restores Driver status + sends Web Push) or rejects (`reject`) a pending EFT payment. |
-| `PATCH` | `/api/admin/popia/[id]` | Admin Cookie | Executes (`execute`) or dismisses (`reject`) a queued POPIA erasure request. |
+| `PATCH` | `/api/admin/popia/[id]` | Admin Cookie | Executes (`execute`) or dismisses (`reject`) a queued POPIA erasure request (also removes linked Facebook posts). |
+| `GET` | `/api/admin/facebook` | Admin Cookie | Returns Facebook Page connection status, sync counts, and latest trips with POPIA-safe formatted post previews. |
+| `POST` | `/api/admin/facebook` | Admin Cookie | Publishes `{ tripId }` to the Facebook Page (or returns a `dryRun` preview if Page credentials are not yet configured). |

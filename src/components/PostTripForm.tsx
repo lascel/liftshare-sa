@@ -58,6 +58,7 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
   const [locating, setLocating] = useState(false);
   const [geoMsg, setGeoMsg] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
+  const [shareToFacebook, setShareToFacebook] = useState(true);
   const [nltaAccepted, setNltaAccepted] = useState(true);
 
   const needsVehicle = !currentUser.vehiclePlate;
@@ -160,6 +161,7 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
           destLat: destCoords?.lat ?? null,
           destLng: destCoords?.lng ?? null,
           notes,
+          shareToFacebook,
           vehicleMake: needsVehicle ? vehicleMake : undefined,
           vehicleModel: needsVehicle ? vehicleModel : undefined,
           vehicleColor: needsVehicle ? vehicleColor : undefined,
@@ -615,6 +617,24 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
             <CheckCircle2 className="w-4 h-4 text-brand-600" />
           </div>
         )}
+
+        {/* Facebook Page Sharing Opt-In */}
+        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-blue-50/70 border border-blue-200 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={shareToFacebook}
+            onChange={(e) => setShareToFacebook(e.target.checked)}
+            className="mt-0.5 rounded border-blue-300 text-brand-700 focus:ring-brand-600"
+          />
+          <span className="text-xs text-blue-950 leading-relaxed">
+            <strong className="block">
+              Share to LiftShare SA Facebook Page
+            </strong>
+            Automatically posts route, time, open seats, fuel share &amp; app link
+            to our Facebook Page. Your phone number &amp; license plate stay private
+            (POPIA protected).
+          </span>
+        </label>
 
         {/* NLTA Disclaimer */}
         <label className="flex items-start gap-2.5 p-3 rounded-xl bg-zinc-50 border border-zinc-200 cursor-pointer">

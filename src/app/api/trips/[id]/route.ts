@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { deleteTrip, getTripById, listRequestsForTrip } from '@/lib/db';
+import { deleteFacebookPostsAsync } from '@/lib/facebook';
 import { getCurrentUser } from '@/lib/session';
 
 export const runtime = 'nodejs';
@@ -50,6 +51,9 @@ export async function DELETE(
     }
 
     await deleteTrip(id);
+    if (trip.facebookPostId) {
+      deleteFacebookPostsAsync([trip.facebookPostId]);
+    }
     return NextResponse.json({ deleted: true, id });
   } catch (err) {
     console.error('DELETE /api/trips/[id] failed:', err);

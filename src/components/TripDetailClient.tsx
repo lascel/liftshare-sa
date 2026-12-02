@@ -163,7 +163,7 @@ export function TripDetailClient({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/"
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-600 hover:text-brand-700"
@@ -172,14 +172,34 @@ export function TripDetailClient({
           Back to Trip Feed
         </Link>
 
-        <button
-          type="button"
-          onClick={handleShareTrip}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-zinc-200 text-xs font-semibold text-zinc-700 hover:border-brand-300 hover:text-brand-700 shadow-sm"
-        >
-          <Share2 className="w-3.5 h-3.5" />
-          {shareCopied ? 'Copied Safety Summary!' : 'Share My Trip'}
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {trip.facebookPostId && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-semibold text-blue-800">
+              Shared on FB Page
+            </span>
+          )}
+          <a
+            href={
+              typeof window !== 'undefined'
+                ? `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(window.location.href)}`
+                : `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(`/trips/${trip.id}`)}`
+            }
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-800 hover:bg-blue-100 shadow-sm"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            Share on Facebook
+          </a>
+          <button
+            type="button"
+            onClick={handleShareTrip}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-zinc-200 text-xs font-semibold text-zinc-700 hover:border-brand-300 hover:text-brand-700 shadow-sm"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            {shareCopied ? 'Copied Safety Summary!' : 'Share My Trip'}
+          </button>
+        </div>
       </div>
 
       {/* Main Trip Card */}

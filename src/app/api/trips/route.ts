@@ -8,6 +8,7 @@ import {
   updateInlineDriverVehicle,
 } from '@/lib/db';
 import { getTownCoords } from '@/lib/location';
+import { publishTripToFacebookAsync } from '@/lib/facebook';
 import { getCurrentUser } from '@/lib/session';
 import type { PricingMode, TripFilters } from '@/lib/types';
 
@@ -190,6 +191,9 @@ export async function POST(request: Request) {
     const destLng =
       parseCoord(body.destLng, -180, 180) ?? destFallback?.lng ?? null;
 
+    const shareToFacebook =
+      body.shareToFacebook === undefined ? true : Boolean(body.shareToFacebook);
+
     const trip = await createTrip({
       driverId: currentUser.id,
       origin,
@@ -208,7 +212,10 @@ export async function POST(request: Request) {
       destLat,
       destLng,
       notes,
+      shareToFacebook,
     });
+
+    publishTripToFacebookAsync(trip);
 
     return NextResponse.json({ trip }, { status: 201 });
   } catch (err) {

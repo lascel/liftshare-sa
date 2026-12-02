@@ -91,6 +91,9 @@ export interface TripWithDriver {
   distanceKm?: number | null;
   notes: string;
   status: TripStatus;
+  shareToFacebook: boolean;
+  facebookPostId: string | null;
+  facebookPostedAt: string | null;
   createdAt: string;
   driver: {
     id: string;

@@ -5,6 +5,7 @@ import {
   updateRideRequestAction,
 } from '@/lib/db';
 import { notifyUserAsync } from '@/lib/push';
+import { syncTripFacebookPostAsync } from '@/lib/facebook';
 import { getCurrentUser } from '@/lib/session';
 
 export const runtime = 'nodejs';
@@ -138,6 +139,13 @@ export async function PATCH(
         url: `/messages/${id}`,
         tag: `req-${id}`,
       });
+    }
+
+    if (
+      (action === 'confirm' || action === 'cancel') &&
+      result.request?.trip.facebookPostId
+    ) {
+      syncTripFacebookPostAsync(result.request.trip);
     }
 
     return NextResponse.json({

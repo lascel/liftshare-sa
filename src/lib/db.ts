@@ -232,6 +232,10 @@ async function initSchema(client: PoolClient): Promise<void> {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS popia_consent_version TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_requested_at TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_reason TEXT;
+    ALTER TABLE trips ADD COLUMN IF NOT EXISTS share_to_facebook INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE trips ADD COLUMN IF NOT EXISTS facebook_post_id TEXT;
+    ALTER TABLE trips ADD COLUMN IF NOT EXISTS facebook_posted_at TEXT;
+    ALTER TABLE trips ADD COLUMN IF NOT EXISTS facebook_last_error TEXT;
   `);
 }
 
@@ -754,6 +758,9 @@ type RawTripJoinRow = {
   dest_lng: number | null;
   notes: string;
   status: TripStatus;
+  share_to_facebook?: number;
+  facebook_post_id?: string | null;
+  facebook_posted_at?: string | null;
   created_at: string;
   driver_name: string;
   driver_phone: string;
@@ -798,6 +805,9 @@ function mapTripJoinRow(r: RawTripJoinRow): TripWithDriver {
       r.dest_lng !== null && r.dest_lng !== undefined ? Number(r.dest_lng) : null,
     notes: r.notes,
     status: r.status,
+    shareToFacebook: r.share_to_facebook !== 0,
+    facebookPostId: r.facebook_post_id ?? null,
+    facebookPostedAt: r.facebook_posted_at ?? null,
     createdAt: r.created_at,
     driver: {
       id: r.driver_id,
@@ -1090,10 +1100,12 @@ export async function createTrip(input: {
   destLat: number | null;
   destLng: number | null;
   notes: string;
+  shareToFacebook?: boolean;
 }): Promise<TripWithDriver> {
   const pool = await ensureDbInitialized();
   const id = `trip-${crypto.randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
+  const shareToFb = input.shareToFacebook === false ? 0 : 1;
 
   await pool.query(
     `
@@ -1101,8 +1113,8 @@ export async function createTrip(input: {
       id, driver_id, origin, destination, trip_date, departure_time,
       is_return, return_time, total_seats, seats_available,
       pricing_mode, price_one_way, price_return, pickup_point,
-      pickup_lat, pickup_lng, dest_lat, dest_lng, notes, status, created_at
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,'active',$20)
+      pickup_lat, pickup_lng, dest_lat, dest_lng, notes, share_to_facebook, status, created_at
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'active',$21)
   `,
     [
       id,
@@ -1124,6 +1136,7 @@ export async function createTrip(input: {
       input.destLat,
       input.destLng,
       input.notes,
+      shareToFb,
       now,
     ]
   );
@@ -2315,4 +2328,60 @@ export async function deleteAllPushSubscriptionsForUser(userId: string): Promise
   const pool = await ensureDbInitialized();
   const res = await pool.query('DELETE FROM push_subscriptions WHERE user_id = $1', [userId]);
   return res.rowCount ?? 0;
+}
+
+export async function setTripFacebookPostResult(
+  tripId: string,
+  input: {
+    postId?: string | null;
+    postedAt?: string | null;
+    error?: string | null;
+  }
+): Promise<void> {
+  const pool = await ensureDbInitialized();
+  await pool.query(
+    `
+    UPDATE trips
+    SET facebook_post_id = COALESCE($1, facebook_post_id),
+        facebook_posted_at = COALESCE($2, facebook_posted_at),
+        facebook_last_error = $3
+    WHERE id = $4
+  `,
+    [input.postId ?? null, input.postedAt ?? null, input.error ?? null, tripId]
+  );
+}
+
+export async function listFacebookPostIdsForUser(userId: string): Promise<string[]> {
+  const pool = await ensureDbInitialized();
+  const res = await pool.query<{ facebook_post_id: string }>(
+    'SELECT facebook_post_id FROM trips WHERE driver_id = $1 AND facebook_post_id IS NOT NULL',
+    [userId]
+  );
+  return res.rows.map((r) => r.facebook_post_id).filter(Boolean);
+}
+
+export async function getFacebookSyncStats(): Promise<{
+  sharedTripsCount: number;
+  publishedCount: number;
+  pendingCount: number;
+}> {
+  const pool = await ensureDbInitialized();
+  const res = await pool.query<{
+    shared_cnt: string;
+    published_cnt: string;
+  }>(
+    `
+    SELECT
+      COUNT(*) FILTER (WHERE status != 'cancelled' AND share_to_facebook = 1) AS shared_cnt,
+      COUNT(*) FILTER (WHERE status != 'cancelled' AND facebook_post_id IS NOT NULL) AS published_cnt
+    FROM trips
+  `
+  );
+  const sharedTripsCount = Number(res.rows[0]?.shared_cnt ?? 0);
+  const publishedCount = Number(res.rows[0]?.published_cnt ?? 0);
+  return {
+    sharedTripsCount,
+    publishedCount,
+    pendingCount: Math.max(0, sharedTripsCount - publishedCount),
+  };
 }

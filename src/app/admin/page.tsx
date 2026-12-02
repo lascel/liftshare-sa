@@ -4,7 +4,9 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  Copy,
   LogOut,
+  Share2,
   ShieldCheck,
   Trash2,
   UserX,
@@ -38,16 +40,48 @@ interface AdminOverview {
   popiaRequests?: PopiaErasureRequest[];
 }
 
+interface FacebookTripRow {
+  id: string;
+  origin: string;
+  destination: string;
+  tripDate: string;
+  departureTime: string;
+  seatsAvailable: number;
+  shareToFacebook: boolean;
+  facebookPostId: string | null;
+  facebookPostedAt: string | null;
+  preview: string;
+  link: string;
+}
+
+interface FacebookSyncOverview {
+  configured: boolean;
+  pageUrl: string;
+  graphVersion: string;
+  stats: {
+    sharedTripsCount: number;
+    publishedCount: number;
+    pendingCount: number;
+  };
+  trips: FacebookTripRow[];
+}
+
 export default function AdminPage() {
   const router = useRouter();
   const [data, setData] = useState<AdminOverview | null>(null);
+  const [fbData, setFbData] = useState<FacebookSyncOverview | null>(null);
+  const [fbFeedback, setFbFeedback] = useState<string | null>(null);
+  const [copiedFbId, setCopiedFbId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const loadOverview = useCallback(async () => {
     try {
-      const res = await fetch('/api/admin/overview', { cache: 'no-store' });
+      const [res, fbRes] = await Promise.all([
+        fetch('/api/admin/overview', { cache: 'no-store' }),
+        fetch('/api/admin/facebook', { cache: 'no-store' }),
+      ]);
       if (res.ok) {
         const json = (await res.json()) as AdminOverview;
         if (!json.authenticated) {
@@ -55,6 +89,10 @@ export default function AdminPage() {
           return;
         }
         setData(json);
+      }
+      if (fbRes.ok) {
+        const fbJson = (await fbRes.json()) as FacebookSyncOverview;
+        setFbData(fbJson);
       }
     } catch {
       setError('Failed to load admin overview.');
@@ -174,6 +212,53 @@ export default function AdminPage() {
     }
   }
 
+  async function handleCopyFbPost(tripId: string, preview: string) {
+    try {
+      await navigator.clipboard.writeText(preview);
+      setCopiedFbId(tripId);
+      setFbFeedback('Copied POPIA-safe Facebook post text to clipboard.');
+      setTimeout(() => setCopiedFbId(null), 2500);
+    } catch {
+      setFbFeedback('Could not copy automatically — select preview text manually.');
+    }
+  }
+
+  async function handlePublishToFacebook(tripId: string) {
+    setBusyId(`fb-${tripId}`);
+    setError(null);
+    setFbFeedback(null);
+    try {
+      const res = await fetch('/api/admin/facebook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tripId }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        dryRun?: boolean;
+        postId?: string;
+        reason?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setError(json.error ?? 'Facebook sync request failed.');
+        return;
+      }
+      if (json.ok && json.postId) {
+        setFbFeedback(`Published to Facebook Page (Post ID: ${json.postId}).`);
+      } else if (json.dryRun) {
+        setFbFeedback(
+          'Dry-run ready: post formatted without phone/plate PII. Add FACEBOOK_PAGE_ID & FACEBOOK_PAGE_ACCESS_TOKEN on server .env to publish live, or use Copy FB Post right now.'
+        );
+      } else {
+        setFbFeedback(json.reason ?? json.error ?? 'Skipped or not published.');
+      }
+      await loadOverview();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   if (loading || !data?.authenticated) {
     return (
       <div className="bg-white rounded-2xl border border-zinc-200 p-6 text-center text-xs text-zinc-500">
@@ -259,6 +344,105 @@ export default function AdminPage() {
           </div>
         </div>
       </div>
+
+      {/* Facebook Page Auto-Post Sync */}
+      {fbData && (
+        <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="font-bold text-sm text-zinc-900 flex items-center gap-1.5">
+                <Share2 className="w-4 h-4 text-blue-700" />
+                Facebook Page Auto-Post (POPIA-Safe)
+              </h2>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                {fbData.stats.publishedCount} published · {fbData.stats.sharedTripsCount}{' '}
+                opted-in · {fbData.stats.pendingCount} pending sync
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                  fbData.configured
+                    ? 'bg-emerald-100 text-brand-800'
+                    : 'bg-blue-100 text-blue-900'
+                }`}
+              >
+                {fbData.configured ? 'Graph API Connected' : 'Awaiting Page Token'}
+              </span>
+              {fbData.pageUrl && (
+                <a
+                  href={fbData.pageUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[11px] font-semibold text-blue-700 hover:underline"
+                >
+                  Open FB Page →
+                </a>
+              )}
+            </div>
+          </div>
+
+          {fbFeedback && (
+            <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-950 font-medium">
+              {fbFeedback}
+            </div>
+          )}
+
+          {fbData.trips.length === 0 ? (
+            <p className="text-xs text-zinc-500">No upcoming active trips to sync yet.</p>
+          ) : (
+            <div className="space-y-2 max-h-[42dvh] scroll-y-panel pr-1">
+              {fbData.trips.map((t) => (
+                <div
+                  key={t.id}
+                  className="p-3 rounded-xl bg-zinc-50 border border-zinc-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                >
+                  <div className="min-w-0 text-xs space-y-0.5">
+                    <div className="font-bold text-zinc-900">
+                      {t.origin} → {t.destination}{' '}
+                      <span className="font-normal text-zinc-500">
+                        ({t.tripDate} · {t.departureTime} · {t.seatsAvailable} seat(s))
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-zinc-500">
+                      {!t.shareToFacebook
+                        ? 'Driver opted out of Facebook sharing'
+                        : t.facebookPostId
+                          ? `Published · Post ID ${t.facebookPostId}`
+                          : 'Opted-in · Ready to share'}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyFbPost(t.id, t.preview)}
+                      className="px-2.5 py-1.5 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 text-xs font-semibold text-zinc-700 inline-flex items-center gap-1"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {copiedFbId === t.id ? 'Copied!' : 'Copy FB Post'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === `fb-${t.id}` || !t.shareToFacebook}
+                      onClick={() => handlePublishToFacebook(t.id)}
+                      className="px-2.5 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      {busyId === `fb-${t.id}`
+                        ? 'Syncing...'
+                        : t.facebookPostId
+                          ? 'Re-Sync'
+                          : 'Publish'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* POPIA Data Removal Requests */}
       <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-3">
