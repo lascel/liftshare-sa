@@ -86,68 +86,9 @@ async function resolvePageSession(
     return { session: cachedSession };
   }
 
-  let directError = '';
+  let accountsError = '';
   try {
-    // Works cleanly for BOTH direct Page Access Tokens and User tokens on public/owned pages
-    const directRes = await fetch(
-      `https://graph.facebook.com/${cfg.graphVersion}/${encodeURIComponent(cfg.pageId)}?fields=id,name,link`,
-      {
-        headers: {
-          Authorization: `Bearer ${cfg.pageAccessToken}`,
-        },
-        cache: 'no-store',
-      }
-    );
-    const directJson = (await directRes.json()) as {
-      id?: string;
-      name?: string;
-      link?: string;
-      error?: { message?: string };
-    };
-
-    if (directRes.ok && directJson.id) {
-      // If using a User/System User token, try resolving a page-scoped access_token via /me/accounts (if available)
-      let pageToken = cfg.pageAccessToken;
-      try {
-        const acctsRes = await fetch(
-          `https://graph.facebook.com/${cfg.graphVersion}/me/accounts?fields=id,access_token`,
-          {
-            headers: {
-              Authorization: `Bearer ${cfg.pageAccessToken}`,
-            },
-            cache: 'no-store',
-          }
-        );
-        if (acctsRes.ok) {
-          const acctsJson = (await acctsRes.json()) as {
-            data?: Array<{ id?: string; access_token?: string }>;
-          };
-          const matched = (acctsJson.data ?? []).find((p) => p.id === directJson.id);
-          if (matched?.access_token) {
-            pageToken = matched.access_token;
-          }
-        }
-      } catch {
-        // Direct Page tokens do not expose /me/accounts; keep cfg.pageAccessToken
-      }
-
-      const resolved: ResolvedPageSession = {
-        rawToken: cfg.pageAccessToken,
-        configuredPageId: cfg.pageId,
-        pageId: directJson.id,
-        pageToken,
-        pageName: directJson.name,
-        pageUrl: directJson.link || cfg.pageUrl || undefined,
-      };
-      cachedSession = resolved;
-      return { session: resolved };
-    }
-    directError = directJson.error?.message || `Meta Graph HTTP ${directRes.status}`;
-  } catch (err) {
-    directError = err instanceof Error ? err.message : 'Meta Graph lookup failed';
-  }
-
-  try {
+    // System User & User tokens expose assigned Pages + Page tokens on /me/accounts
     const accountsRes = await fetch(
       `https://graph.facebook.com/${cfg.graphVersion}/me/accounts?fields=id,name,access_token,link`,
       {
@@ -167,29 +108,72 @@ async function resolvePageSession(
       error?: { message?: string };
     };
 
-    const pages = Array.isArray(accountsJson.data) ? accountsJson.data : [];
-    const matched =
-      pages.find((p) => p.id === cfg.pageId) ||
-      (pages.length === 1 ? pages[0] : undefined);
+    if (accountsRes.ok) {
+      const pages = Array.isArray(accountsJson.data) ? accountsJson.data : [];
+      if (pages.length === 0) {
+        return {
+          error:
+            'No Facebook Page is assigned to this System User yet. In Meta Business Settings -> Users -> System Users -> Assign Assets -> Pages -> select your Page with Full Control.',
+        };
+      }
 
-    if (accountsRes.ok && matched?.id) {
+      const matched = pages.find((p) => p.id === cfg.pageId) || pages[0];
+      if (matched?.id) {
+        const resolved: ResolvedPageSession = {
+          rawToken: cfg.pageAccessToken,
+          configuredPageId: cfg.pageId,
+          pageId: matched.id,
+          pageToken: matched.access_token || cfg.pageAccessToken,
+          pageName: matched.name,
+          pageUrl: matched.link || cfg.pageUrl || undefined,
+        };
+        cachedSession = resolved;
+        return { session: resolved };
+      }
+    }
+
+    accountsError = accountsJson.error?.message || `Meta Graph HTTP ${accountsRes.status}`;
+  } catch (err) {
+    accountsError = err instanceof Error ? err.message : 'Meta Graph /me/accounts failed';
+  }
+
+  // Fallback for direct Page Access Tokens (where /me/accounts is not an endpoint on Page nodes)
+  try {
+    const directRes = await fetch(
+      `https://graph.facebook.com/${cfg.graphVersion}/${encodeURIComponent(cfg.pageId)}?fields=id,name,link`,
+      {
+        headers: {
+          Authorization: `Bearer ${cfg.pageAccessToken}`,
+        },
+        cache: 'no-store',
+      }
+    );
+    const directJson = (await directRes.json()) as {
+      id?: string;
+      name?: string;
+      link?: string;
+      error?: { message?: string };
+    };
+
+    if (directRes.ok && directJson.id) {
       const resolved: ResolvedPageSession = {
         rawToken: cfg.pageAccessToken,
         configuredPageId: cfg.pageId,
-        pageId: matched.id,
-        pageToken: matched.access_token || cfg.pageAccessToken,
-        pageName: matched.name,
-        pageUrl: matched.link || cfg.pageUrl || undefined,
+        pageId: directJson.id,
+        pageToken: cfg.pageAccessToken,
+        pageName: directJson.name,
+        pageUrl: directJson.link || cfg.pageUrl || undefined,
       };
       cachedSession = resolved;
       return { session: resolved };
     }
 
-    const fallbackErr = accountsJson.error?.message || directError || 'Unable to verify Facebook Page token';
-    return { error: fallbackErr };
+    return {
+      error: directJson.error?.message || accountsError || 'Unable to verify Facebook Page token',
+    };
   } catch (err) {
     return {
-      error: err instanceof Error ? err.message : directError || 'Facebook connection error',
+      error: err instanceof Error ? err.message : accountsError || 'Facebook connection error',
     };
   }
 }
