@@ -9,6 +9,7 @@ data/
 *.pfx
 credentials.json
 LIFTSHARE_VPS_DEPLOYMENT_PLAN.md
+docs/LIFTSHARE_VPS_DEPLOYMENT_PLAN.md
 *.db
 *.db-*
 *.sqlite*
