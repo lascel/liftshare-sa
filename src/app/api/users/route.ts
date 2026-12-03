@@ -2,7 +2,9 @@ import { NextResponse } from 'next/server';
 import { getPayFastConfig } from '@/lib/billing';
 import {
   createUser,
+  findDuplicateUserByPhoneOrPlate,
   getUserById,
+  hasUsedDriverTrialBefore,
   listUsers,
   updateUserProfile,
 } from '@/lib/db';
@@ -90,6 +92,42 @@ export async function POST(request: Request) {
         { error: 'Drivers must provide vehicle make, model, and license plate.' },
         { status: 400 }
       );
+    }
+
+    const dupCheck = await findDuplicateUserByPhoneOrPlate(
+      phone,
+      isDriver ? vehiclePlate : null
+    );
+    if (dupCheck.conflict === 'phone') {
+      return NextResponse.json(
+        {
+          error:
+            'An account with this South African mobile number already exists. Please use your existing profile instead of registering again.',
+        },
+        { status: 409 }
+      );
+    }
+    if (dupCheck.conflict === 'plate') {
+      return NextResponse.json(
+        {
+          error:
+            'A driver account with this vehicle registration plate already exists. Please renew your existing driver pass on the Billing page.',
+        },
+        { status: 409 }
+      );
+    }
+
+    if (isDriver && registrationPlan === 'trial') {
+      const priorTrial = await hasUsedDriverTrialBefore(phone, vehiclePlate);
+      if (priorTrial.used) {
+        return NextResponse.json(
+          {
+            error:
+              'This mobile number or vehicle has already used its one-time 7-day free driver trial. Please select the R80 Monthly Pass or R30 7-Day Pass to continue.',
+          },
+          { status: 409 }
+        );
+      }
     }
 
     const created = await createUser({
@@ -184,6 +222,30 @@ export async function PATCH(request: Request) {
       body.licenseVerified !== undefined
         ? Boolean(body.licenseVerified)
         : currentUser.licenseVerified || hasVehicle;
+
+    const dupUpdate = await findDuplicateUserByPhoneOrPlate(
+      phone,
+      vehiclePlate,
+      currentUser.id
+    );
+    if (dupUpdate.conflict === 'phone') {
+      return NextResponse.json(
+        {
+          error:
+            'Another account already uses this South African mobile number.',
+        },
+        { status: 409 }
+      );
+    }
+    if (dupUpdate.conflict === 'plate') {
+      return NextResponse.json(
+        {
+          error:
+            'Another driver account already uses this vehicle registration plate.',
+        },
+        { status: 409 }
+      );
+    }
 
     const updated = await updateUserProfile(currentUser.id, {
       name,

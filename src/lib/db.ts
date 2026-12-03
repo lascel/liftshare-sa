@@ -62,6 +62,7 @@ async function ensureDbInitialized(): Promise<Pool> {
         await migrateAndSeedBilling(client);
         await migrateAndSeedLocations(client);
         await syncExpiredDriverPassesWithQueryable(client);
+        await backfillTrialClaimsWithQueryable(client);
       } finally {
         client.release();
       }
@@ -224,6 +225,12 @@ async function initSchema(client: PoolClient): Promise<void> {
     );
 
     CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user_id ON push_subscriptions(user_id);
+
+    CREATE TABLE IF NOT EXISTS trial_claims (
+      claim_hash TEXT PRIMARY KEY,
+      claim_type TEXT NOT NULL,
+      claimed_at TEXT NOT NULL
+    );
   `);
 
   // Safe idempotent alters if tables pre-existed
@@ -900,6 +907,157 @@ export async function getUserById(id: string): Promise<User | null> {
   return res.rows[0] ? mapUserRow(res.rows[0]) : null;
 }
 
+export function normalizeSaPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.startsWith('27') && digits.length === 11) {
+    return `0${digits.slice(2)}`;
+  }
+  return digits;
+}
+
+export function normalizeVehiclePlate(plate: string | null | undefined): string {
+  return (plate ?? '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+}
+
+export function hashTrialClaim(
+  claimType: 'phone' | 'plate',
+  normalizedValue: string
+): string {
+  return crypto
+    .createHash('sha256')
+    .update(`liftshare-sa-trial:${claimType}:${normalizedValue}`)
+    .digest('hex');
+}
+
+async function recordTrialClaimsWithQueryable(
+  db: Pick<Pool, 'query'>,
+  phone: string,
+  vehiclePlate?: string | null
+): Promise<void> {
+  const now = new Date().toISOString();
+  const normPhone = normalizeSaPhone(phone);
+  const normPlate = normalizeVehiclePlate(vehiclePlate);
+
+  if (normPhone.length >= 9) {
+    await db.query(
+      `
+      INSERT INTO trial_claims (claim_hash, claim_type, claimed_at)
+      VALUES ($1, 'phone', $2)
+      ON CONFLICT (claim_hash) DO NOTHING
+    `,
+      [hashTrialClaim('phone', normPhone), now]
+    );
+  }
+
+  if (normPlate.length >= 3) {
+    await db.query(
+      `
+      INSERT INTO trial_claims (claim_hash, claim_type, claimed_at)
+      VALUES ($1, 'plate', $2)
+      ON CONFLICT (claim_hash) DO NOTHING
+    `,
+      [hashTrialClaim('plate', normPlate), now]
+    );
+  }
+}
+
+async function backfillTrialClaimsWithQueryable(
+  db: Pick<Pool, 'query'>
+): Promise<void> {
+  const res = await db.query<{ phone: string; vehicle_plate: string | null }>(
+    'SELECT phone, vehicle_plate FROM users WHERE trial_used = 1'
+  );
+  for (const row of res.rows) {
+    await recordTrialClaimsWithQueryable(db, row.phone, row.vehicle_plate);
+  }
+}
+
+export async function recordTrialClaims(
+  phone: string,
+  vehiclePlate?: string | null
+): Promise<void> {
+  const pool = await ensureDbInitialized();
+  await recordTrialClaimsWithQueryable(pool, phone, vehiclePlate);
+}
+
+export async function hasUsedDriverTrialBefore(
+  phone: string,
+  vehiclePlate?: string | null
+): Promise<{ used: boolean; matchedBy: 'phone' | 'plate' | null }> {
+  const pool = await ensureDbInitialized();
+  const normPhone = normalizeSaPhone(phone);
+  const normPlate = normalizeVehiclePlate(vehiclePlate);
+
+  const hashes: Array<{ type: 'phone' | 'plate'; hash: string }> = [];
+  if (normPhone.length >= 9) {
+    hashes.push({ type: 'phone', hash: hashTrialClaim('phone', normPhone) });
+  }
+  if (normPlate.length >= 3) {
+    hashes.push({ type: 'plate', hash: hashTrialClaim('plate', normPlate) });
+  }
+
+  if (hashes.length > 0) {
+    const res = await pool.query<{ claim_hash: string; claim_type: string }>(
+      'SELECT claim_hash, claim_type FROM trial_claims WHERE claim_hash = ANY($1::text[])',
+      [hashes.map((h) => h.hash)]
+    );
+    if (res.rows.length > 0) {
+      const firstType = res.rows[0].claim_type === 'plate' ? 'plate' : 'phone';
+      return { used: true, matchedBy: firstType };
+    }
+  }
+
+  const usersRes = await pool.query<{ phone: string; vehicle_plate: string | null }>(
+    'SELECT phone, vehicle_plate FROM users WHERE trial_used = 1'
+  );
+  for (const row of usersRes.rows) {
+    if (normPhone.length >= 9 && normalizeSaPhone(row.phone) === normPhone) {
+      await recordTrialClaimsWithQueryable(pool, row.phone, row.vehicle_plate);
+      return { used: true, matchedBy: 'phone' };
+    }
+    if (
+      normPlate.length >= 3 &&
+      normalizeVehiclePlate(row.vehicle_plate) === normPlate
+    ) {
+      await recordTrialClaimsWithQueryable(pool, row.phone, row.vehicle_plate);
+      return { used: true, matchedBy: 'plate' };
+    }
+  }
+
+  return { used: false, matchedBy: null };
+}
+
+export async function findDuplicateUserByPhoneOrPlate(
+  phone: string,
+  vehiclePlate?: string | null,
+  excludeUserId?: string
+): Promise<{ conflict: 'phone' | 'plate' | null }> {
+  const pool = await ensureDbInitialized();
+  const normPhone = normalizeSaPhone(phone);
+  const normPlate = normalizeVehiclePlate(vehiclePlate);
+
+  const res = await pool.query<{
+    id: string;
+    phone: string;
+    vehicle_plate: string | null;
+  }>('SELECT id, phone, vehicle_plate FROM users');
+
+  for (const row of res.rows) {
+    if (excludeUserId && row.id === excludeUserId) continue;
+    if (normPhone.length >= 9 && normalizeSaPhone(row.phone) === normPhone) {
+      return { conflict: 'phone' };
+    }
+    if (
+      normPlate.length >= 3 &&
+      normalizeVehiclePlate(row.vehicle_plate) === normPlate
+    ) {
+      return { conflict: 'plate' };
+    }
+  }
+
+  return { conflict: null };
+}
+
 export async function createUser(input: {
   name: string;
   phone: string;
@@ -961,6 +1119,10 @@ export async function createUser(input: {
     ]
   );
 
+  if (becomingDriver && driverPlan === 'trial') {
+    await recordTrialClaimsWithQueryable(pool, input.phone, input.vehiclePlate);
+  }
+
   const created = await getUserById(id);
   if (!created) throw new Error('Failed to load created user');
   return created;
@@ -1016,6 +1178,19 @@ export async function grantDriverTrialIfEligible(userId: string): Promise<User |
   const user = await getUserById(userId);
   if (!user) return null;
   if (!user.trialUsed && user.driverPlan === 'none') {
+    const prior = await hasUsedDriverTrialBefore(user.phone, user.vehiclePlate);
+    if (prior.used) {
+      await pool.query(
+        `
+        UPDATE users
+        SET is_driver = 0, driver_plan = 'expired', trial_used = 1
+        WHERE id = $1
+      `,
+        [userId]
+      );
+      return getUserById(userId);
+    }
+
     const until = addDaysIso(new Date(), DRIVER_TRIAL_DAYS);
     await pool.query(
       `
@@ -1025,6 +1200,7 @@ export async function grantDriverTrialIfEligible(userId: string): Promise<User |
     `,
       [until, userId]
     );
+    await recordTrialClaimsWithQueryable(pool, user.phone, user.vehiclePlate);
   }
   return getUserById(userId);
 }
