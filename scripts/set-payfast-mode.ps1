@@ -19,7 +19,18 @@ Write-Host "Updated local DPAPI payfast_config.json -> sandbox=$isSandbox (live 
 
 if ($VpsHost) {
   $sshPw = ""
-  if ($SshCredFile -and (Test-Path -LiteralPath $SshCredFile)) {
+  $dpapiVpsPath = Join-Path $secretDir "vps_root_password.dpapi"
+  if (Test-Path -LiteralPath $dpapiVpsPath) {
+    $encVps = (Get-Content -LiteralPath $dpapiVpsPath -Raw -Encoding UTF8).Trim()
+    $secVps = ConvertTo-SecureString $encVps
+    $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secVps)
+    try {
+      $sshPw = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+    } finally {
+      [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+    }
+  }
+  if (-not $sshPw -and $SshCredFile -and (Test-Path -LiteralPath $SshCredFile)) {
     $credText = Get-Content -LiteralPath $SshCredFile -Raw -Encoding UTF8
     $sshPattern = 'ssh\.connect\([''"]' + [regex]::Escape($VpsHost) + '[''"],\s*username=[''"]root[''"],\s*password=[''"]([^''"]+)[''"]'
     $m = [regex]::Match($credText, $sshPattern)
