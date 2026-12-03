@@ -102,6 +102,8 @@ export default function BillingPage() {
 
   useEffect(() => {
     let mounted = true;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
+
     (async () => {
       const payload = await loadBilling();
       if (!mounted || !payload || typeof window === 'undefined') return;
@@ -113,20 +115,44 @@ export default function BillingPage() {
       const ref = params.get('ref') ?? '';
       if (status === 'success' && ref) {
         const matching = payload.payments.find((p) => p.reference === ref);
+        const host = window.location.hostname;
+        const isLocalhost = host === 'localhost' || host === '127.0.0.1';
+
         if (matching?.status === 'paid') {
           setReturnBanner({
             kind: 'success',
             ref,
             message: `PayFast payment ${ref} verified! Your driver membership is active.`,
           });
-        } else if (payload.payfast.sandbox) {
+        } else if (payload.payfast.sandbox && isLocalhost) {
           await confirmSandboxPayment(ref, true);
         } else {
           setReturnBanner({
             kind: 'success',
             ref,
-            message: `Returned from PayFast (${ref}). Waiting for PayFast ITN confirmation.`,
+            message: `Returned from PayFast (${ref}). Waiting for PayFast ITN confirmation...`,
           });
+          let attempts = 0;
+          const poll = async () => {
+            if (!mounted || attempts >= 10) return;
+            attempts += 1;
+            const refreshed = await loadBilling();
+            if (!mounted || !refreshed) return;
+            const found = refreshed.payments.find((p) => p.reference === ref);
+            if (found?.status === 'paid') {
+              setReturnBanner({
+                kind: 'success',
+                ref,
+                message: `PayFast payment ${ref} verified! Your driver membership is active.`,
+              });
+              window.dispatchEvent(new Event('liftshare:session-updated'));
+              return;
+            }
+            if (attempts < 10) {
+              pollTimer = setTimeout(poll, 2000);
+            }
+          };
+          pollTimer = setTimeout(poll, 2000);
         }
       } else if (status === 'cancelled' && ref) {
         setReturnBanner({
@@ -143,6 +169,7 @@ export default function BillingPage() {
     window.addEventListener('liftshare:session-updated', handler);
     return () => {
       mounted = false;
+      if (pollTimer) clearTimeout(pollTimer);
       window.removeEventListener('liftshare:session-updated', handler);
     };
   }, [loadBilling, confirmSandboxPayment]);

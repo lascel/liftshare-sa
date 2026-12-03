@@ -19,11 +19,15 @@ export function calculateExtendedExpiry(
 
 export function getPayFastConfig() {
   const sandbox = (process.env.PAYFAST_SANDBOX ?? 'true').toLowerCase() !== 'false';
-  const merchantId =
-    process.env.PAYFAST_MERCHANT_ID?.trim() || (sandbox ? '10000100' : '');
-  const merchantKey =
-    process.env.PAYFAST_MERCHANT_KEY?.trim() || (sandbox ? '46f0cd694581a' : '');
-  const passphrase = process.env.PAYFAST_PASSPHRASE?.trim() || '';
+  const merchantId = sandbox
+    ? process.env.PAYFAST_SANDBOX_MERCHANT_ID?.trim() || '10000100'
+    : process.env.PAYFAST_MERCHANT_ID?.trim() || '';
+  const merchantKey = sandbox
+    ? process.env.PAYFAST_SANDBOX_MERCHANT_KEY?.trim() || '46f0cd694581a'
+    : process.env.PAYFAST_MERCHANT_KEY?.trim() || '';
+  const passphrase = sandbox
+    ? process.env.PAYFAST_SANDBOX_PASSPHRASE?.trim() || ''
+    : process.env.PAYFAST_PASSPHRASE?.trim() || '';
   const appUrl = (process.env.APP_URL?.trim() || 'http://localhost:3000').replace(
     /\/+$/,
     ''
@@ -68,6 +72,28 @@ export function buildPayFastSignature(
     pairs.push(`passphrase=${payFastEncode(passphrase.trim())}`);
   }
   const paramString = pairs.join('&');
+  return crypto.createHash('md5').update(paramString).digest('hex');
+}
+
+export function buildPayFastItnParamString(rawBody: string): string {
+  const search = new URLSearchParams(rawBody);
+  const pairs: string[] = [];
+  for (const [key, val] of search.entries()) {
+    if (key === 'signature') continue;
+    pairs.push(`${key}=${payFastEncode(val ?? '')}`);
+  }
+  return pairs.join('&');
+}
+
+export function buildPayFastItnSignature(
+  rawBody: string,
+  passphrase?: string
+): string {
+  const base = buildPayFastItnParamString(rawBody);
+  const cleanPass = passphrase?.trim();
+  const paramString = cleanPass
+    ? `${base}${base ? '&' : ''}passphrase=${payFastEncode(cleanPass)}`
+    : base;
   return crypto.createHash('md5').update(paramString).digest('hex');
 }
 

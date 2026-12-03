@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
-import { buildPayFastSignature, getPayFastConfig } from '@/lib/billing';
+import {
+  buildPayFastItnParamString,
+  buildPayFastItnSignature,
+  getPayFastConfig,
+} from '@/lib/billing';
 import { approvePaymentAndExtendPass, getPaymentByReference } from '@/lib/db';
 import { notifyUserAsync } from '@/lib/push';
 
@@ -24,20 +28,36 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Invalid PayFast merchant ID' }, { status: 400 });
     }
 
+    const pfParamString = buildPayFastItnParamString(rawBody);
     const receivedSig = (pfData.signature ?? '').toLowerCase();
-    const expectedSig = buildPayFastSignature(pfData, pf.passphrase).toLowerCase();
+    const expectedSig = buildPayFastItnSignature(rawBody, pf.passphrase).toLowerCase();
 
     if (!receivedSig || receivedSig !== expectedSig) {
+      console.warn('PayFast ITN signature mismatch for ref:', pfData.m_payment_id ?? '(none)');
       return NextResponse.json({ error: 'Invalid PayFast signature' }, { status: 400 });
     }
 
-    if (!pf.sandbox) {
+    const shouldValidateRemote = !pf.sandbox || pf.appUrl.startsWith('https://');
+    if (shouldValidateRemote) {
       const validateRes = await fetch(pf.validateUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: rawBody,
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': 'LiftShareSA/1.0',
+        },
+        body: pfParamString,
       });
       const validateText = (await validateRes.text()).trim().toUpperCase();
+      console.info(
+        'PayFast ITN received:',
+        JSON.stringify({
+          ref: pfData.m_payment_id ?? '',
+          status: pfData.payment_status ?? '',
+          sandbox: pf.sandbox,
+          validateStatus: validateRes.status,
+          validateText,
+        })
+      );
       if (!validateRes.ok || validateText !== 'VALID') {
         return NextResponse.json(
           { error: 'PayFast server validation failed' },
@@ -60,7 +80,7 @@ export async function POST(request: Request) {
     if ((pfData.payment_status ?? '').toUpperCase() === 'COMPLETE') {
       const approved = await approvePaymentAndExtendPass(
         payment.id,
-        `PayFast ITN verified (${pfData.pf_payment_id ?? 'complete'})`
+        `PayFast ${pf.sandbox ? 'Sandbox ' : ''}ITN verified (${pfData.pf_payment_id ?? 'complete'})`
       );
       if (approved) {
         notifyUserAsync(approved.user.id, {
