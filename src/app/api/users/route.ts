@@ -1,11 +1,17 @@
 import { NextResponse } from 'next/server';
+import {
+  getSessionCookieOptions,
+  hashPassword,
+  signSessionCookie,
+  verifyPassword,
+} from '@/lib/auth';
 import { getPayFastConfig } from '@/lib/billing';
 import {
   createUser,
   findDuplicateUserByPhoneOrPlate,
-  getUserById,
+  getUserAuthByPhone,
   hasUsedDriverTrialBefore,
-  listUsers,
+  setUserPasswordHash,
   updateUserProfile,
 } from '@/lib/db';
 import { getOptionalCurrentUser, SESSION_COOKIE_NAME } from '@/lib/session';
@@ -15,45 +21,93 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const [currentUser, users] = await Promise.all([
-      getOptionalCurrentUser(),
-      listUsers(),
-    ]);
+    const currentUser = await getOptionalCurrentUser();
     return NextResponse.json({
       currentUser,
-      users,
       payfastSandbox: getPayFastConfig().sandbox,
     });
   } catch (err) {
     console.error('GET /api/users failed:', err);
-    return NextResponse.json({ error: 'Failed to load users' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to load account session' }, { status: 500 });
   }
 }
 
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as Record<string, unknown>;
+    const action = typeof body.action === 'string' ? body.action : 'register';
 
-    if (typeof body.switchUserId === 'string' && body.switchUserId.trim()) {
-      const target = await getUserById(body.switchUserId.trim());
-      if (!target) {
-        return NextResponse.json({ error: 'User not found' }, { status: 404 });
-      }
-      const res = NextResponse.json({
-        currentUser: target,
-        users: await listUsers(),
-      });
-      res.cookies.set(SESSION_COOKIE_NAME, target.id, {
-        path: '/',
-        httpOnly: false,
-        sameSite: 'lax',
-        maxAge: 60 * 60 * 24 * 30,
-      });
+    if (action === 'logout') {
+      const res = NextResponse.json({ ok: true, currentUser: null });
+      res.cookies.set(SESSION_COOKIE_NAME, '', getSessionCookieOptions(0));
       return res;
     }
 
+    if (action === 'login') {
+      const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+      const password = typeof body.password === 'string' ? body.password : '';
+      const confirmName =
+        typeof body.confirmName === 'string' ? body.confirmName.trim() : '';
+
+      if (!phone || !password) {
+        return NextResponse.json(
+          { error: 'Please enter your South African mobile number and password.' },
+          { status: 400 }
+        );
+      }
+
+      const authRecord = await getUserAuthByPhone(phone);
+      if (!authRecord) {
+        return NextResponse.json(
+          { error: 'Invalid mobile number or password.' },
+          { status: 401 }
+        );
+      }
+
+      if (!authRecord.passwordHash) {
+        if (!confirmName) {
+          return NextResponse.json(
+            {
+              error:
+                'Your existing account needs a password. Enter your registered full name to set this password and sign in.',
+              code: 'PASSWORD_SETUP_REQUIRED',
+            },
+            { status: 409 }
+          );
+        }
+        if (confirmName.toLowerCase() !== authRecord.user.name.trim().toLowerCase()) {
+          return NextResponse.json(
+            { error: 'Registered full name did not match this mobile number.' },
+            { status: 401 }
+          );
+        }
+        if (password.length < 6) {
+          return NextResponse.json(
+            { error: 'Password must be at least 6 characters long.' },
+            { status: 400 }
+          );
+        }
+        await setUserPasswordHash(authRecord.user.id, hashPassword(password));
+      } else if (!verifyPassword(password, authRecord.passwordHash)) {
+        return NextResponse.json(
+          { error: 'Invalid mobile number or password.' },
+          { status: 401 }
+        );
+      }
+
+      const res = NextResponse.json({ currentUser: authRecord.user });
+      res.cookies.set(
+        SESSION_COOKIE_NAME,
+        signSessionCookie(authRecord.user.id),
+        getSessionCookieOptions()
+      );
+      return res;
+    }
+
+    // Registration flow
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
     const bio = typeof body.bio === 'string' ? body.bio.trim() : '';
     const isDriver = Boolean(body.isDriver);
     const popiaConsent = Boolean(body.popiaConsent);
@@ -71,10 +125,25 @@ export async function POST(request: Request) {
       typeof body.vehiclePlate === 'string'
         ? body.vehiclePlate.trim().toUpperCase() || null
         : null;
+    const emergencyContactName =
+      typeof body.emergencyContactName === 'string'
+        ? body.emergencyContactName.trim() || null
+        : null;
+    const emergencyContactPhone =
+      typeof body.emergencyContactPhone === 'string'
+        ? body.emergencyContactPhone.trim() || null
+        : null;
 
     if (!name || !phone) {
       return NextResponse.json(
         { error: 'Name and South African mobile number are required.' },
+        { status: 400 }
+      );
+    }
+
+    if (password.length < 6) {
+      return NextResponse.json(
+        { error: 'Please choose a password of at least 6 characters.' },
         { status: 400 }
       );
     }
@@ -102,7 +171,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            'An account with this South African mobile number already exists. Please use your existing profile instead of registering again.',
+            'An account with this South African mobile number already exists. Please sign in instead of registering again.',
         },
         { status: 409 }
       );
@@ -111,7 +180,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            'A driver account with this vehicle registration plate already exists. Please renew your existing driver pass on the Billing page.',
+            'A driver account with this vehicle registration plate already exists. Please sign in and renew your pass on the Billing page.',
         },
         { status: 409 }
       );
@@ -134,30 +203,29 @@ export async function POST(request: Request) {
       name,
       phone,
       bio,
+      passwordHash: hashPassword(password),
       isDriver,
       registrationPlan,
       vehicleMake,
       vehicleModel,
       vehicleColor,
       vehiclePlate,
+      emergencyContactName,
+      emergencyContactPhone,
       popiaConsentAt: new Date().toISOString(),
     });
 
-    const res = NextResponse.json(
-      { currentUser: created, users: await listUsers() },
-      { status: 201 }
+    const res = NextResponse.json({ currentUser: created }, { status: 201 });
+    res.cookies.set(
+      SESSION_COOKIE_NAME,
+      signSessionCookie(created.id),
+      getSessionCookieOptions()
     );
-    res.cookies.set(SESSION_COOKIE_NAME, created.id, {
-      path: '/',
-      httpOnly: false,
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 24 * 30,
-    });
     return res;
   } catch (err) {
     console.error('POST /api/users failed:', err);
     return NextResponse.json(
-      { error: 'Failed to create or switch user' },
+      { error: 'Failed to process account request' },
       { status: 500 }
     );
   }
@@ -168,7 +236,7 @@ export async function PATCH(request: Request) {
     const currentUser = await getOptionalCurrentUser();
     if (!currentUser) {
       return NextResponse.json(
-        { error: 'Please register a profile first.' },
+        { error: 'Please sign in first on the Profile page.' },
         { status: 401 }
       );
     }
@@ -209,19 +277,24 @@ export async function PATCH(request: Request) {
           : null
         : currentUser.vehiclePlate;
 
+    const emergencyContactName =
+      body.emergencyContactName !== undefined
+        ? typeof body.emergencyContactName === 'string'
+          ? body.emergencyContactName.trim() || null
+          : null
+        : currentUser.emergencyContactName;
+    const emergencyContactPhone =
+      body.emergencyContactPhone !== undefined
+        ? typeof body.emergencyContactPhone === 'string'
+          ? body.emergencyContactPhone.trim() || null
+          : null
+        : currentUser.emergencyContactPhone;
+
     const hasVehicle = Boolean(vehicleMake && vehicleModel && vehiclePlate);
     const isDriver =
       body.isDriver !== undefined
         ? Boolean(body.isDriver) || hasVehicle
         : currentUser.isDriver || hasVehicle;
-    const idVerified =
-      body.idVerified !== undefined
-        ? Boolean(body.idVerified)
-        : currentUser.idVerified;
-    const licenseVerified =
-      body.licenseVerified !== undefined
-        ? Boolean(body.licenseVerified)
-        : currentUser.licenseVerified || hasVehicle;
 
     const dupUpdate = await findDuplicateUserByPhoneOrPlate(
       phone,
@@ -247,22 +320,48 @@ export async function PATCH(request: Request) {
       );
     }
 
+    // Optional password update
+    const newPassword =
+      typeof body.newPassword === 'string' ? body.newPassword : '';
+    if (newPassword) {
+      if (newPassword.length < 6) {
+        return NextResponse.json(
+          { error: 'New password must be at least 6 characters.' },
+          { status: 400 }
+        );
+      }
+      const authRecord = await getUserAuthByPhone(currentUser.phone);
+      if (authRecord?.passwordHash) {
+        const currentPassword =
+          typeof body.currentPassword === 'string' ? body.currentPassword : '';
+        if (!currentPassword || !verifyPassword(currentPassword, authRecord.passwordHash)) {
+          return NextResponse.json(
+            { error: 'Current password is incorrect.' },
+            { status: 401 }
+          );
+        }
+      }
+      await setUserPasswordHash(currentUser.id, hashPassword(newPassword));
+    }
+
+    // Verification flags can ONLY be changed by an Admin (never self-verified)
     const updated = await updateUserProfile(currentUser.id, {
       name,
       phone,
       bio,
       isDriver,
-      idVerified,
-      licenseVerified,
+      idVerified: currentUser.idVerified,
+      licenseVerified: currentUser.licenseVerified,
       vehicleMake,
       vehicleModel,
       vehicleColor,
       vehiclePlate,
+      emergencyContactName,
+      emergencyContactPhone,
     });
 
     return NextResponse.json({
       currentUser: updated,
-      users: await listUsers(),
     });
   } catch (err) {
     console.error('PATCH /api/users failed:', err);

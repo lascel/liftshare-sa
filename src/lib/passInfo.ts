@@ -1,6 +1,7 @@
 import type { DriverPassInfo, DriverPlanId, User } from './types';
 
 export const DRIVER_TRIAL_DAYS = 7;
+export const TRIAL_MAX_ACTIVE_TRIPS = 3;
 
 export interface DriverPlanConfig {
   id: DriverPlanId;

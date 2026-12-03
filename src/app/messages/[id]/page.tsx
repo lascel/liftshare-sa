@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
@@ -13,11 +14,20 @@ import {
   Send,
   Share2,
   ShieldCheck,
+  Star,
+  X,
   XCircle,
 } from 'lucide-react';
 import { buildGoogleMapsPinUrl, findNearestTown } from '@/lib/location';
+import { formatSaWhatsAppNumber } from '@/lib/privacy';
 import { formatTripDate } from '@/lib/towns';
-import type { ChatMessage, RideRequestWithDetails, User } from '@/lib/types';
+import type {
+  ChatMessage,
+  Review,
+  RideRequestWithDetails,
+  SafetyReportCategory,
+  User,
+} from '@/lib/types';
 
 export default function ChatThreadPage() {
   const params = useParams<{ id: string }>();
@@ -27,6 +37,7 @@ export default function ChatThreadPage() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [reqDetails, setReqDetails] = useState<RideRequestWithDetails | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,6 +47,20 @@ export default function ChatThreadPage() {
   const [sharingLoc, setSharingLoc] = useState(false);
   const [acting, setActing] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  // Review state
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+
+  // Safety report modal
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportCategory, setReportCategory] =
+    useState<SafetyReportCategory>('unsafe_driving');
+  const [reportDetails, setReportDetails] = useState('');
+  const [submittingReport, setSubmittingReport] = useState(false);
+  const [reportSuccess, setReportSuccess] = useState<string | null>(null);
+
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const loadThread = useCallback(async () => {
@@ -45,6 +70,7 @@ export default function ChatThreadPage() {
         currentUser?: User;
         request?: RideRequestWithDetails;
         messages?: ChatMessage[];
+        reviews?: Review[];
         error?: string;
       };
       if (!res.ok || !data.request) {
@@ -54,6 +80,7 @@ export default function ChatThreadPage() {
       setCurrentUser(data.currentUser ?? null);
       setReqDetails(data.request);
       setMessages(data.messages ?? []);
+      setReviews(data.reviews ?? []);
       setFeeInput(
         data.request.agreedFee !== null ? String(data.request.agreedFee) : ''
       );
@@ -178,7 +205,20 @@ export default function ChatThreadPage() {
     const t = reqDetails.trip;
     const text = `LiftShare SA Confirmed Lift:\n${t.origin} → ${t.destination} on ${t.tripDate} at ${t.departureTime}${
       t.isReturn && t.returnTime ? ` (Return ${t.returnTime})` : ''
-    }\nDriver: ${t.driver.name} (${t.driver.phone})\nCar: ${t.driver.vehicleColor ?? ''} ${t.driver.vehicleMake ?? ''} ${t.driver.vehicleModel ?? ''} · ${t.driver.vehiclePlate ?? ''}\nPickup: ${t.pickupPoint}`;
+    }\nDriver: ${t.driver.name}${t.driver.phone ? ` (${t.driver.phone})` : ''}\nCar: ${t.driver.vehicleColor ?? ''} ${t.driver.vehicleMake ?? ''} ${t.driver.vehicleModel ?? ''}${t.driver.vehiclePlate ? ` · ${t.driver.vehiclePlate}` : ''}\nPickup: ${t.pickupPoint}`;
+
+    if (currentUser?.emergencyContactPhone) {
+      const waNum = formatSaWhatsAppNumber(currentUser.emergencyContactPhone);
+      if (waNum) {
+        window.open(
+          `https://wa.me/${waNum}?text=${encodeURIComponent(text)}`,
+          '_blank',
+          'noopener,noreferrer'
+        );
+        return;
+      }
+    }
+
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -186,6 +226,66 @@ export default function ChatThreadPage() {
     } catch {
       setCopied(true);
       setTimeout(() => setCopied(false), 3000);
+    }
+  }
+
+  async function submitReview(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmittingReview(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId,
+          rating: reviewRating,
+          comment: reviewComment.trim(),
+        }),
+      });
+      const data = (await res.json()) as { review?: Review; error?: string };
+      if (!res.ok || !data.review) {
+        setError(data.error ?? 'Could not submit rating.');
+        return;
+      }
+      setReviews((prev) => [data.review!, ...prev]);
+      setReviewComment('');
+    } finally {
+      setSubmittingReview(false);
+    }
+  }
+
+  async function handleSubmitReport(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reqDetails || !currentUser) return;
+    setSubmittingReport(true);
+    setError(null);
+    try {
+      const counterpartId =
+        reqDetails.trip.driverId === currentUser.id
+          ? reqDetails.passengerId
+          : reqDetails.trip.driverId;
+      const res = await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          reportedUserId: counterpartId,
+          tripId: reqDetails.tripId,
+          requestId: reqDetails.id,
+          category: reportCategory,
+          details: reportDetails,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setError(data.error ?? 'Could not submit safety report.');
+        return;
+      }
+      setShowReportModal(false);
+      setReportDetails('');
+      setReportSuccess('Safety report submitted to LiftShare SA administrators.');
+    } finally {
+      setSubmittingReport(false);
     }
   }
 
@@ -201,13 +301,13 @@ export default function ChatThreadPage() {
     return (
       <div className="bg-white rounded-2xl border border-zinc-200 p-6 space-y-3 text-center">
         <div className="text-sm font-semibold text-rose-700">
-          {error ?? 'Chat not accessible for the active user.'}
+          {error ?? 'Please sign in to access your ride chats.'}
         </div>
         <Link
-          href="/messages"
+          href="/profile"
           className="inline-block px-4 py-2 rounded-xl bg-brand-700 text-white text-xs font-semibold"
         >
-          Back to Messages
+          Sign In / Profile
         </Link>
       </div>
     );
@@ -215,6 +315,8 @@ export default function ChatThreadPage() {
 
   const isDriver = reqDetails.trip.driverId === currentUser.id;
   const trip = reqDetails.trip;
+  const myReview = reviews.find((r) => r.reviewerId === currentUser.id);
+  const counterpartLabel = isDriver ? 'Passenger' : 'Driver';
 
   return (
     <div className="space-y-3">
@@ -227,17 +329,37 @@ export default function ChatThreadPage() {
           All Messages
         </Link>
 
-        {reqDetails.status === 'confirmed' && (
+        <div className="flex items-center gap-1.5">
+          {reqDetails.status === 'confirmed' && (
+            <button
+              type="button"
+              onClick={shareConfirmedTrip}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-brand-50 border border-brand-200 text-xs font-semibold text-brand-800"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              {copied
+                ? 'Copied!'
+                : currentUser.emergencyContactPhone
+                  ? 'WhatsApp Emergency Contact'
+                  : 'Share My Trip'}
+            </button>
+          )}
           <button
             type="button"
-            onClick={shareConfirmedTrip}
-            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-brand-50 border border-brand-200 text-xs font-semibold text-brand-800"
+            onClick={() => setShowReportModal(true)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-50"
           >
-            <Share2 className="w-3.5 h-3.5" />
-            {copied ? 'Copied!' : 'Share My Trip'}
+            <AlertTriangle className="w-3.5 h-3.5" />
+            Report
           </button>
-        )}
+        </div>
       </div>
+
+      {reportSuccess && (
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-brand-900 font-semibold">
+          {reportSuccess}
+        </div>
+      )}
 
       {/* Trip & Booking Summary Header */}
       <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-3.5 sm:p-4 space-y-2.5">
@@ -290,11 +412,30 @@ export default function ChatThreadPage() {
           </div>
         </div>
 
+        {reqDetails.status === 'confirmed' && (
+          <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-brand-900 space-y-0.5">
+            <div className="font-bold">Confirmed Pickup &amp; Contact Details</div>
+            <div>Pickup: {trip.pickupPoint}</div>
+            {trip.driver.vehiclePlate && (
+              <div>
+                Vehicle: {trip.driver.vehicleColor ?? ''} {trip.driver.vehicleMake ?? ''}{' '}
+                {trip.driver.vehicleModel ?? ''} · Plate {trip.driver.vehiclePlate}
+              </div>
+            )}
+            {isDriver && reqDetails.passenger.phone && (
+              <div>Passenger mobile: {reqDetails.passenger.phone}</div>
+            )}
+            {!isDriver && trip.driver.phone && (
+              <div>Driver mobile: {trip.driver.phone}</div>
+            )}
+          </div>
+        )}
+
         {/* Driver Seat Confirmation / Fee Controls */}
         {isDriver && reqDetails.status === 'pending' && (
           <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5">
             <div className="text-xs font-semibold text-amber-950">
-              Driver Actions — Set agreed fuel contribution & confirm seat (automatically deducts {reqDetails.seatsRequested} seat from trip)
+              Driver Actions — Set agreed fuel contribution &amp; confirm seat (automatically deducts {reqDetails.seatsRequested} seat from trip)
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative flex-1 min-w-[130px]">
@@ -429,7 +570,10 @@ export default function ChatThreadPage() {
         </div>
 
         {/* Message Input */}
-        <form onSubmit={sendMessage} className="flex items-center gap-1.5 sm:gap-2 pt-2 border-t border-zinc-100">
+        <form
+          onSubmit={sendMessage}
+          className="flex items-center gap-1.5 sm:gap-2 pt-2 border-t border-zinc-100"
+        >
           <button
             type="button"
             disabled={sharingLoc}
@@ -459,6 +603,139 @@ export default function ChatThreadPage() {
           </button>
         </form>
       </section>
+
+      {/* Post-Confirmation Rating & Review Card */}
+      {reqDetails.status === 'confirmed' && (
+        <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-2.5">
+          <h2 className="font-bold text-sm text-zinc-900">
+            Rate Your {counterpartLabel}
+          </h2>
+          {myReview ? (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-brand-900 space-y-1">
+              <div className="font-bold flex items-center gap-1">
+                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                You rated this {counterpartLabel.toLowerCase()} {myReview.rating}.0 / 5
+              </div>
+              {myReview.comment && <p>{myReview.comment}</p>}
+            </div>
+          ) : (
+            <form onSubmit={submitReview} className="space-y-2.5">
+              <div className="flex items-center gap-1.5">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => setReviewRating(star)}
+                    className={`p-1.5 rounded-lg border transition ${
+                      star <= reviewRating
+                        ? 'bg-amber-50 border-amber-300 text-amber-500'
+                        : 'bg-zinc-50 border-zinc-200 text-zinc-400'
+                    }`}
+                  >
+                    <Star
+                      className={`w-4 h-4 ${
+                        star <= reviewRating ? 'fill-amber-400 text-amber-500' : ''
+                      }`}
+                    />
+                  </button>
+                ))}
+                <span className="text-xs font-semibold text-zinc-600 ml-1">
+                  {reviewRating} / 5
+                </span>
+              </div>
+              <input
+                type="text"
+                value={reviewComment}
+                onChange={(e) => setReviewComment(e.target.value)}
+                placeholder={`Optional review about punctuality & ride experience...`}
+                className="w-full h-9 px-3 rounded-xl border border-zinc-200 bg-zinc-50 text-xs"
+              />
+              <button
+                type="submit"
+                disabled={submittingReview}
+                className="px-4 py-2 rounded-xl bg-brand-700 hover:bg-brand-800 disabled:opacity-60 text-white text-xs font-semibold"
+              >
+                {submittingReview ? 'Submitting Rating...' : `Submit ${counterpartLabel} Rating`}
+              </button>
+            </form>
+          )}
+        </section>
+      )}
+
+      {/* Safety Report Modal */}
+      {showReportModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <form
+            onSubmit={handleSubmitReport}
+            className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl p-5 shadow-2xl space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-rose-700 font-bold text-sm">
+                <AlertTriangle className="w-4 h-4" />
+                Report {counterpartLabel} Safety Issue
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowReportModal(false)}
+                className="p-1 rounded-lg hover:bg-zinc-100 text-zinc-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                Category
+              </label>
+              <select
+                value={reportCategory}
+                onChange={(e) =>
+                  setReportCategory(e.target.value as SafetyReportCategory)
+                }
+                className="w-full h-9 px-3 rounded-xl border border-zinc-200 bg-zinc-50 text-xs"
+              >
+                <option value="unsafe_driving">Unsafe Driving</option>
+                <option value="no_show">No-Show / Late Cancellation</option>
+                <option value="pricing_dispute">Pricing / Commercial Taxi Dispute</option>
+                <option value="harassment">Harassment or Misconduct</option>
+                <option value="fake_listing">Fake Listing</option>
+                <option value="other">Other Safety Issue</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                Details for Admin Review
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={reportDetails}
+                onChange={(e) => setReportDetails(e.target.value)}
+                placeholder="Describe what happened..."
+                className="w-full p-3 rounded-xl border border-zinc-200 bg-zinc-50 text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowReportModal(false)}
+                className="px-3 py-2 rounded-xl border border-zinc-200 text-xs font-semibold text-zinc-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submittingReport}
+                className="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold"
+              >
+                {submittingReport ? 'Submitting...' : 'Submit Report'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

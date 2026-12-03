@@ -2,8 +2,10 @@ import { NextResponse } from 'next/server';
 import {
   buildRequestWithDetails,
   getMessagesForRequest,
+  listReviewsForRequest,
   updateRideRequestAction,
 } from '@/lib/db';
+import { sanitizeRequestForViewer } from '@/lib/privacy';
 import { notifyUserAsync } from '@/lib/push';
 import { syncTripFacebookPostAsync } from '@/lib/facebook';
 import { getOptionalCurrentUser } from '@/lib/session';
@@ -36,8 +38,16 @@ export async function GET(
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    const messages = await getMessagesForRequest(id);
-    return NextResponse.json({ currentUser, request: reqDetails, messages });
+    const [messages, reviews] = await Promise.all([
+      getMessagesForRequest(id),
+      listReviewsForRequest(id),
+    ]);
+    return NextResponse.json({
+      currentUser,
+      request: sanitizeRequestForViewer(reqDetails, currentUser.id),
+      messages,
+      reviews,
+    });
   } catch (err) {
     console.error('GET /api/requests/[id] failed:', err);
     return NextResponse.json({ error: 'Failed to load request' }, { status: 500 });
@@ -161,7 +171,7 @@ export async function PATCH(
     }
 
     return NextResponse.json({
-      request: result.request,
+      request: sanitizeRequestForViewer(result.request, currentUser.id),
       messages: result.messages,
     });
   } catch (err) {

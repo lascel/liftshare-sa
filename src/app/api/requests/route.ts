@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { listRequestsForUser } from '@/lib/db';
+import { sanitizeRequestForViewer } from '@/lib/privacy';
 import { getOptionalCurrentUser } from '@/lib/session';
 
 export const runtime = 'nodejs';
@@ -11,7 +12,8 @@ export async function GET() {
     if (!currentUser) {
       return NextResponse.json({ currentUser: null, requests: [] });
     }
-    const requests = await listRequestsForUser(currentUser.id);
+    const rawRequests = await listRequestsForUser(currentUser.id);
+    const requests = rawRequests.map((r) => sanitizeRequestForViewer(r, currentUser.id));
     return NextResponse.json({ currentUser, requests });
   } catch (err) {
     console.error('GET /api/requests failed:', err);

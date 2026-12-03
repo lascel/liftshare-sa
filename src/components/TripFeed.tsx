@@ -704,7 +704,7 @@ export function TripFeed({ initialTrips }: TripFeedProps) {
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900 truncate">
                         <span className="truncate">{trip.driver.name}</span>
-                        {trip.driver.idVerified && (
+                        {(trip.driver.idVerified || trip.driver.licenseVerified) && (
                           <ShieldCheck
                             className="w-3.5 h-3.5 text-brand-600 shrink-0"
                             aria-label="ID & License Verified"
@@ -717,7 +717,9 @@ export function TripFeed({ initialTrips }: TripFeedProps) {
                       </div>
                       <div className="text-[11px] text-zinc-500 truncate">
                         {vehicleSummary || 'Private vehicle'}
-                        {trip.driver.vehiclePlate ? ` · ${trip.driver.vehiclePlate}` : ''}
+                        {trip.exactPickupUnlocked && trip.driver.vehiclePlate
+                          ? ` · ${trip.driver.vehiclePlate}`
+                          : ''}
                       </div>
                     </div>
                   </div>

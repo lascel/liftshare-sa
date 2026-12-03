@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createRideRequest, getTripById } from '@/lib/db';
+import { sanitizeRequestForViewer } from '@/lib/privacy';
 import { notifyUserAsync } from '@/lib/push';
 import { getOptionalCurrentUser } from '@/lib/session';
 import type { TripOption } from '@/lib/types';
@@ -62,7 +63,7 @@ export async function POST(
 
     if (result.alreadyExists) {
       return NextResponse.json({
-        request: result.request,
+        request: sanitizeRequestForViewer(result.request, currentUser.id),
         alreadyExists: true,
       });
     }
@@ -74,7 +75,10 @@ export async function POST(
       tag: `req-${result.request.id}`,
     });
 
-    return NextResponse.json({ request: result.request }, { status: 201 });
+    return NextResponse.json(
+      { request: sanitizeRequestForViewer(result.request, currentUser.id) },
+      { status: 201 }
+    );
   } catch (err) {
     console.error('POST /api/trips/[id]/requests failed:', err);
     return NextResponse.json(

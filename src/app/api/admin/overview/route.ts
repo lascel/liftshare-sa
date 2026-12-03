@@ -6,6 +6,7 @@ import {
   getFacebookSyncStats,
   listPayments,
   listPopiaErasureRequests,
+  listSafetyReports,
   listUsers,
 } from '@/lib/db';
 import { getFacebookConfig } from '@/lib/facebook';
@@ -20,12 +21,14 @@ export async function GET() {
       return NextResponse.json({ authenticated: false });
     }
 
-    const [allPayments, rawUsers, popiaRequests, fbStats] = await Promise.all([
-      listPayments(),
-      listUsers(),
-      listPopiaErasureRequests(),
-      getFacebookSyncStats(),
-    ]);
+    const [allPayments, rawUsers, popiaRequests, fbStats, safetyReports] =
+      await Promise.all([
+        listPayments(),
+        listUsers(),
+        listPopiaErasureRequests(),
+        getFacebookSyncStats(),
+        listSafetyReports(),
+      ]);
     const fbCfg = getFacebookConfig();
 
     const pendingPayments = allPayments.filter((p) => p.status === 'pending_eft');
@@ -39,6 +42,7 @@ export async function GET() {
 
     const activeDriversCount = users.filter((u) => u.passInfo.isActive).length;
     const pendingPopiaCount = popiaRequests.filter((r) => r.status === 'pending').length;
+    const openReportsCount = safetyReports.filter((r) => r.status === 'open').length;
     const analytics = buildAdminAnalytics(rawUsers, allPayments, activeDriversCount);
 
     return NextResponse.json({
@@ -50,12 +54,14 @@ export async function GET() {
         pendingEftCount: pendingPayments.length,
         totalDriversCount: analytics.summary.totalDrivers,
         pendingPopiaCount,
+        openReportsCount,
       },
       analytics,
       pendingPayments,
       allPayments,
       users,
       popiaRequests,
+      safetyReports,
       facebook: {
         configured: fbCfg.enabled,
         pageUrl: fbCfg.pageUrl,

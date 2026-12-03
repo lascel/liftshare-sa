@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
+  Calendar,
   Car,
   CheckCircle2,
   CreditCard,
@@ -12,6 +13,7 @@ import {
   Info,
   LocateFixed,
   MapPin,
+  Repeat,
   ShieldAlert,
 } from 'lucide-react';
 import { LocationMap } from '@/components/LocationMap';
@@ -20,7 +22,7 @@ import {
   getLandmarksForTown,
   getTownCoords,
 } from '@/lib/location';
-import { getDriverPassInfo } from '@/lib/passInfo';
+import { getDriverPassInfo, TRIAL_MAX_ACTIVE_TRIPS } from '@/lib/passInfo';
 import {
   getCorridorGuideline,
   getRelativeIsoDate,
@@ -30,9 +32,45 @@ import type { User } from '@/lib/types';
 
 interface PostTripFormProps {
   currentUser: User;
+  activeTripsCount?: number;
 }
 
-export function PostTripForm({ currentUser }: PostTripFormProps) {
+const WEEKDAY_LABELS = [
+  { day: 1, label: 'Mon' },
+  { day: 2, label: 'Tue' },
+  { day: 3, label: 'Wed' },
+  { day: 4, label: 'Thu' },
+  { day: 5, label: 'Fri' },
+  { day: 6, label: 'Sat' },
+  { day: 0, label: 'Sun' },
+];
+
+function buildRecurringDates(
+  startIso: string,
+  mode: 'none' | 'weekdays' | 'custom',
+  weeks: 1 | 2,
+  customDays: number[]
+): string[] {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startIso)) return [];
+  if (mode === 'none') return [startIso];
+
+  const allowedDays =
+    mode === 'weekdays' ? new Set([1, 2, 3, 4, 5]) : new Set(customDays);
+  const [y, m, d] = startIso.split('-').map(Number);
+  const startUtc = new Date(Date.UTC(y, m - 1, d));
+  const dates: string[] = [startIso];
+  const horizonDays = weeks * 7;
+
+  for (let offset = 1; offset < horizonDays && dates.length < 10; offset += 1) {
+    const dt = new Date(startUtc.getTime() + offset * 86400000);
+    if (allowedDays.has(dt.getUTCDay())) {
+      dates.push(dt.toISOString().slice(0, 10));
+    }
+  }
+  return dates;
+}
+
+export function PostTripForm({ currentUser, activeTripsCount = 0 }: PostTripFormProps) {
   const router = useRouter();
 
   const [origin, setOrigin] = useState('Montagu');
@@ -58,6 +96,9 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
   const [locating, setLocating] = useState(false);
   const [geoMsg, setGeoMsg] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
+  const [repeatMode, setRepeatMode] = useState<'none' | 'weekdays' | 'custom'>('none');
+  const [repeatWeeks, setRepeatWeeks] = useState<1 | 2>(1);
+  const [customDays, setCustomDays] = useState<number[]>([1, 3, 5]);
   const [shareToFacebook, setShareToFacebook] = useState(true);
   const [nltaAccepted, setNltaAccepted] = useState(true);
 
@@ -73,6 +114,16 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
 
   const passInfo = useMemo(() => getDriverPassInfo(currentUser), [currentUser]);
   const isPassExpired = currentUser.isDriver && currentUser.trialUsed && !passInfo.isActive;
+  const scheduledDates = useMemo(
+    () => buildRecurringDates(tripDate, repeatMode, repeatWeeks, customDays),
+    [tripDate, repeatMode, repeatWeeks, customDays]
+  );
+
+  function toggleCustomDay(day: number) {
+    setCustomDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
+    );
+  }
 
   const guideline = useMemo(
     () => getCorridorGuideline(origin, destination),
@@ -161,6 +212,7 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
           destLat: destCoords?.lat ?? null,
           destLng: destCoords?.lng ?? null,
           notes,
+          recurringDates: scheduledDates,
           shareToFacebook,
           vehicleMake: needsVehicle ? vehicleMake : undefined,
           vehicleModel: needsVehicle ? vehicleModel : undefined,
@@ -171,6 +223,7 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
 
       const data = (await res.json()) as {
         trip?: { id: string };
+        createdCount?: number;
         error?: string;
         code?: string;
       };
@@ -183,7 +236,9 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
       }
 
       window.dispatchEvent(new Event('liftshare:session-updated'));
-      router.push(`/trips/${data.trip.id}`);
+      const createdSuffix =
+        data.createdCount && data.createdCount > 1 ? `?created=${data.createdCount}` : '';
+      router.push(`/trips/${data.trip.id}${createdSuffix}`);
       router.refresh();
     } catch {
       setError('Network error while posting trip.');
@@ -222,19 +277,22 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
             </Link>
           </div>
         ) : passInfo.isActive ? (
-          <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-brand-50 border border-brand-200 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-brand-50 border border-brand-200 text-xs">
             <span className="text-brand-900 font-medium">
               <strong>{passInfo.planLabel}</strong> · {passInfo.daysLeft} day
               {passInfo.daysLeft === 1 ? '' : 's'} left
+              {passInfo.status === 'trial'
+                ? ` · ${activeTripsCount} / ${TRIAL_MAX_ACTIVE_TRIPS} active trial lifts used`
+                : ' · Unlimited lifts'}
             </span>
             <Link href="/billing" className="font-semibold text-brand-700 hover:underline">
-              Manage Pass
+              {passInfo.status === 'trial' ? 'Upgrade for Unlimited' : 'Manage Pass'}
             </Link>
           </div>
         ) : (
           <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-brand-900">
-            First-time drivers automatically get a <strong>7-Day Free Driver Pass</strong>{' '}
-            when adding their vehicle.
+            First-time drivers get a <strong>7-Day Free Trial</strong> (up to{' '}
+            {TRIAL_MAX_ACTIVE_TRIPS} active lifts) when adding their vehicle.
           </div>
         )}
 
@@ -314,6 +372,89 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
           </div>
         </div>
 
+        {/* Repeat Schedule (Recurring Commute) */}
+        <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-zinc-900 inline-flex items-center gap-1.5">
+              <Repeat className="w-3.5 h-3.5 text-brand-700" />
+              Repeat Schedule (Commuters &amp; Lift Clubs)
+            </span>
+            <span className="text-[11px] font-semibold text-brand-800">
+              {scheduledDates.length} trip{scheduledDates.length === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-3 p-1 rounded-xl bg-white border border-zinc-200 text-xs">
+            {(
+              [
+                { id: 'none', label: 'Once-off' },
+                { id: 'weekdays', label: 'Mon–Fri' },
+                { id: 'custom', label: 'Custom Days' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setRepeatMode(opt.id)}
+                className={`py-1.5 rounded-lg font-semibold transition ${repeatMode === opt.id
+                    ? 'bg-brand-700 text-white'
+                    : 'text-zinc-600 hover:bg-zinc-100'
+                  }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {repeatMode !== 'none' && (
+            <div className="space-y-2 pt-1">
+              {repeatMode === 'custom' && (
+                <div className="flex flex-wrap gap-1.5">
+                  {WEEKDAY_LABELS.map((wd) => {
+                    const selected = customDays.includes(wd.day);
+                    return (
+                      <button
+                        key={wd.day}
+                        type="button"
+                        onClick={() => toggleCustomDay(wd.day)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${selected
+                            ? 'bg-brand-700 text-white border-brand-700'
+                            : 'bg-white text-zinc-700 border-zinc-200'
+                          }`}
+                      >
+                        {wd.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-600">
+                <div className="flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-brand-700" />
+                  <span>Repeat duration:</span>
+                  {([1, 2] as const).map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => setRepeatWeeks(w)}
+                      className={`px-2 py-0.5 rounded-md font-semibold border ${repeatWeeks === w
+                          ? 'bg-brand-50 border-brand-600 text-brand-800'
+                          : 'bg-white border-zinc-200 text-zinc-700'
+                        }`}
+                    >
+                      {w} week{w > 1 ? 's' : ''}
+                    </button>
+                  ))}
+                </div>
+                <span className="truncate">
+                  Dates: {scheduledDates.join(', ')}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+
         <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80 space-y-3">
           <label className="flex items-center justify-between gap-3 cursor-pointer">
             <div>
@@ -360,11 +501,10 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
                   key={num}
                   type="button"
                   onClick={() => setTotalSeats(num)}
-                  className={`flex-1 h-10 rounded-xl border text-sm font-bold transition ${
-                    totalSeats === num
+                  className={`flex-1 h-10 rounded-xl border text-sm font-bold transition ${totalSeats === num
                       ? 'bg-brand-700 text-white border-brand-700'
                       : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100'
-                  }`}
+                    }`}
                 >
                   {num}
                 </button>
@@ -380,22 +520,20 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
               <button
                 type="button"
                 onClick={() => setPricingMode('fixed')}
-                className={`rounded-lg text-xs font-semibold transition ${
-                  pricingMode === 'fixed'
+                className={`rounded-lg text-xs font-semibold transition ${pricingMode === 'fixed'
                     ? 'bg-white text-brand-800 shadow-sm'
                     : 'text-zinc-600'
-                }`}
+                  }`}
               >
                 Fixed Amount
               </button>
               <button
                 type="button"
                 onClick={() => setPricingMode('negotiable')}
-                className={`rounded-lg text-xs font-semibold transition ${
-                  pricingMode === 'negotiable'
+                className={`rounded-lg text-xs font-semibold transition ${pricingMode === 'negotiable'
                     ? 'bg-white text-amber-800 shadow-sm'
                     : 'text-zinc-600'
-                }`}
+                  }`}
               >
                 Discuss in Chat
               </button>
@@ -506,11 +644,10 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
                     setCustomPin(true);
                     setGeoMsg(null);
                   }}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border transition shrink-0 ${
-                    pickupPoint === lm.name
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border transition shrink-0 ${pickupPoint === lm.name
                       ? 'bg-brand-700 text-white border-brand-700'
                       : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:border-brand-300'
-                  }`}
+                    }`}
                 >
                   <MapPin className="w-3 h-3" />
                   {lm.name}
@@ -647,10 +784,11 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
           <span className="text-xs text-zinc-600 leading-relaxed">
             <strong className="text-zinc-800 inline-flex items-center gap-1">
               <ShieldAlert className="w-3.5 h-3.5 text-brand-700" />
-              Cost-Sharing Declaration:
+              NLTA Section 69 Cost-Sharing Declaration:
             </strong>{' '}
-            I am already making this private journey and only requesting a fair fuel
-            and running-cost contribution (not operating a commercial taxi service).
+            I confirm I am already undertaking this private journey as a bona fide lift-club
+            driver and only recovering shared fuel, toll, and running costs without profit
+            (not operating an unlicensed commercial taxi or shuttle service).
           </span>
         </label>
 
@@ -659,7 +797,11 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
           disabled={submitting}
           className="w-full h-11 rounded-xl bg-brand-700 hover:bg-brand-800 disabled:opacity-60 text-white font-semibold text-sm transition flex items-center justify-center gap-2"
         >
-          {submitting ? 'Publishing Lift...' : 'Publish Trip to Feed'}
+          {submitting
+            ? 'Publishing Lift...'
+            : scheduledDates.length > 1
+              ? `Publish ${scheduledDates.length} Recurring Trips`
+              : 'Publish Trip to Feed'}
         </button>
 
         <div className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-500">

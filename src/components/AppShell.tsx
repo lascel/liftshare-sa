@@ -5,9 +5,10 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
   Car,
-  CheckCircle2,
   Compass,
+  CreditCard,
   Lock,
+  LogOut,
   MessageCircle,
   PlusCircle,
   ShieldCheck,
@@ -25,7 +26,6 @@ export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [users, setUsers] = useState<User[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [showSafetyModal, setShowSafetyModal] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -39,10 +39,8 @@ export function AppShell({ children }: AppShellProps) {
       if (uRes.ok) {
         const uData = (await uRes.json()) as {
           currentUser: User | null;
-          users: User[];
         };
         setCurrentUser(uData.currentUser);
-        setUsers(uData.users);
       }
       if (rRes.ok) {
         const rData = (await rRes.json()) as { requests: Array<{ status: string }> };
@@ -65,18 +63,17 @@ export function AppShell({ children }: AppShellProps) {
     return () => window.removeEventListener('liftshare:session-updated', handler);
   }, [loadSession]);
 
-  async function switchAccount(userId: string) {
+  async function handleSignOut() {
     setShowUserMenu(false);
-    const res = await fetch('/api/users', {
+    await fetch('/api/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ switchUserId: userId }),
+      body: JSON.stringify({ action: 'logout' }),
     });
-    if (res.ok) {
-      await loadSession();
-      window.dispatchEvent(new Event('liftshare:session-updated'));
-      router.refresh();
-    }
+    setCurrentUser(null);
+    setPendingCount(0);
+    window.dispatchEvent(new Event('liftshare:session-updated'));
+    router.refresh();
   }
 
   const navItems = [
@@ -114,8 +111,9 @@ export function AppShell({ children }: AppShellProps) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5 transition ${active ? 'bg-white/20 text-white' : 'text-emerald-100 hover:bg-white/10'
-                    }`}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5 transition ${
+                    active ? 'bg-white/20 text-white' : 'text-emerald-100 hover:bg-white/10'
+                  }`}
                 >
                   <Icon className="w-4 h-4" />
                   <span>{item.label}</span>
@@ -129,7 +127,7 @@ export function AppShell({ children }: AppShellProps) {
             })}
           </nav>
 
-          {/* Right Controls: Push Alerts + Admin Login + Safety Guide + Demo Switcher */}
+          {/* Right Controls: Push Alerts + Admin Login + Safety Guide + Account Menu */}
           <div className="flex items-center gap-1 sm:gap-1.5 relative shrink-0">
             <PushNotificationToggle variant="icon" />
 
@@ -152,94 +150,82 @@ export function AppShell({ children }: AppShellProps) {
               <ShieldCheck className="w-4 h-4" />
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowUserMenu((v) => !v)}
-              className="flex items-center gap-1.5 bg-white/15 hover:bg-white/25 transition rounded-full pl-2 pr-2.5 sm:pl-2.5 sm:pr-3 py-1 text-xs font-medium max-w-[125px] sm:max-w-[145px]"
-            >
-              <span className="w-2 h-2 rounded-full bg-amber-300 shrink-0" />
-              <span className="truncate">
-                {currentUser ? currentUser.name.split(' ')[0] : 'Register'}
-              </span>
-              {currentUser && (
-                <span className="text-[10px] text-emerald-100/90 uppercase hidden sm:inline">
-                  {currentUser.isDriver ? 'Driver' : 'Rider'}
-                </span>
-              )}
-            </button>
-
-            {showUserMenu && (
+            {currentUser ? (
               <>
-                <div
-                  className="fixed inset-0 z-40"
-                  onClick={() => setShowUserMenu(false)}
-                />
-                <div className="absolute right-0 top-11 z-50 w-64 max-w-[calc(100vw-1rem)] bg-white text-zinc-900 rounded-2xl shadow-xl border border-zinc-200 p-2">
-                  <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-                    Switch Demo Account
-                  </div>
-                  <div className="space-y-1 max-h-[55dvh] scroll-y-panel pr-0.5">
-                    {users.length === 0 ? (
-                      <div className="px-2.5 py-2 text-xs text-zinc-500">
-                        No profiles registered yet — create one below.
+                <button
+                  type="button"
+                  onClick={() => setShowUserMenu((v) => !v)}
+                  className="flex items-center gap-1.5 bg-white/15 hover:bg-white/25 transition rounded-full pl-2 pr-2.5 sm:pl-2.5 sm:pr-3 py-1 text-xs font-medium max-w-[130px] sm:max-w-[155px]"
+                >
+                  <span className="w-2 h-2 rounded-full bg-amber-300 shrink-0" />
+                  <span className="truncate">{currentUser.name.split(' ')[0]}</span>
+                  <span className="text-[10px] text-emerald-100/90 uppercase hidden sm:inline">
+                    {currentUser.isDriver ? 'Driver' : 'Rider'}
+                  </span>
+                </button>
+
+                {showUserMenu && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setShowUserMenu(false)}
+                    />
+                    <div className="absolute right-0 top-11 z-50 w-60 max-w-[calc(100vw-1rem)] bg-white text-zinc-900 rounded-2xl shadow-xl border border-zinc-200 p-2 space-y-1">
+                      <div className="px-2.5 py-2 border-b border-zinc-100">
+                        <div className="text-xs font-bold text-zinc-900 truncate">
+                          {currentUser.name}
+                        </div>
+                        <div className="text-[11px] text-zinc-500 truncate">
+                          {currentUser.isDriver
+                            ? `${currentUser.vehicleColor ?? ''} ${currentUser.vehicleMake ?? ''} ${currentUser.vehicleModel ?? ''}`.trim() ||
+                              'Driver Account'
+                            : 'Passenger Account'}
+                        </div>
                       </div>
-                    ) : (
-                      users.map((u) => {
-                      const active = currentUser?.id === u.id;
-                      return (
-                        <button
-                          key={u.id}
-                          type="button"
-                          onClick={() => switchAccount(u.id)}
-                          className={`w-full text-left px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-xs transition ${active ? 'bg-brand-50 text-brand-800 font-semibold' : 'hover:bg-zinc-100'
-                            }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="truncate">{u.name}</div>
-                            <div className="text-[11px] text-zinc-500 truncate">
-                              {u.isDriver
-                                ? `${u.vehicleColor ?? ''} ${u.vehicleMake ?? ''} ${u.vehicleModel ?? ''}`.trim()
-                                : 'Verified Passenger'}
-                            </div>
-                          </div>
-                          {active && <CheckCircle2 className="w-4 h-4 text-brand-700 shrink-0" />}
-                        </button>
-                      );
-                      })
-                    )}
-                  </div>
-                  <div className="border-t border-zinc-100 mt-1.5 pt-1.5 space-y-0.5">
-                    <Link
-                      href="/billing"
-                      onClick={() => setShowUserMenu(false)}
-                      className="block text-center text-xs font-semibold text-amber-800 hover:bg-amber-50 rounded-lg py-1.5"
-                    >
-                      Driver Pass (R80/mo · R30/7d)
-                    </Link>
-                    <Link
-                      href="/profile"
-                      onClick={() => setShowUserMenu(false)}
-                      className="block text-center text-xs font-semibold text-brand-700 hover:bg-brand-50 rounded-lg py-1.5"
-                    >
-                      Manage Profile & Register
-                    </Link>
-                    <Link
-                      href="/privacy"
-                      onClick={() => setShowUserMenu(false)}
-                      className="block text-center text-[11px] font-medium text-zinc-500 hover:bg-zinc-100 rounded-lg py-1"
-                    >
-                      POPIA Privacy &amp; Data Rights
-                    </Link>
-                    <Link
-                      href="/admin/login"
-                      onClick={() => setShowUserMenu(false)}
-                      className="block text-center text-[11px] font-medium text-zinc-500 hover:bg-zinc-100 rounded-lg py-1"
-                    >
-                      Admin Login
-                    </Link>
-                  </div>
-                </div>
+
+                      <Link
+                        href="/profile"
+                        onClick={() => setShowUserMenu(false)}
+                        className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-zinc-800 hover:bg-zinc-100"
+                      >
+                        <UserIcon className="w-3.5 h-3.5 text-brand-700" />
+                        My Profile &amp; Safety
+                      </Link>
+                      <Link
+                        href="/billing"
+                        onClick={() => setShowUserMenu(false)}
+                        className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-amber-800 hover:bg-amber-50"
+                      >
+                        <CreditCard className="w-3.5 h-3.5 text-amber-700" />
+                        Driver Pass (R80/mo · R30/7d)
+                      </Link>
+                      <Link
+                        href="/privacy"
+                        onClick={() => setShowUserMenu(false)}
+                        className="block px-2.5 py-1.5 rounded-xl text-[11px] font-medium text-zinc-600 hover:bg-zinc-100"
+                      >
+                        POPIA Privacy &amp; NLTA Notice
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={handleSignOut}
+                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        Sign Out
+                      </button>
+                    </div>
+                  </>
+                )}
               </>
+            ) : (
+              <Link
+                href="/profile"
+                className="flex items-center gap-1.5 bg-white/15 hover:bg-white/25 transition rounded-full px-3 py-1 text-xs font-semibold"
+              >
+                <span className="w-2 h-2 rounded-full bg-amber-300 shrink-0" />
+                <span>Sign In</span>
+              </Link>
             )}
           </div>
         </div>
@@ -255,7 +241,7 @@ export function AppShell({ children }: AppShellProps) {
           </span>
           <span>·</span>
           <Link href="/privacy" className="text-brand-700 hover:underline font-medium">
-            POPIA Privacy
+            POPIA &amp; NLTA Notice
           </Link>
         </footer>
       </main>
@@ -270,8 +256,9 @@ export function AppShell({ children }: AppShellProps) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium relative transition ${active ? 'text-brand-700 font-semibold' : 'text-zinc-500'
-                  }`}
+                className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium relative transition ${
+                  active ? 'text-brand-700 font-semibold' : 'text-zinc-500'
+                }`}
               >
                 <div className="relative">
                   <Icon className="w-5 h-5" />
@@ -295,7 +282,7 @@ export function AppShell({ children }: AppShellProps) {
             <div className="flex items-start justify-between gap-3 mb-3">
               <div className="flex items-center gap-2 text-brand-700">
                 <ShieldCheck className="w-5 h-5 shrink-0" />
-                <h2 className="font-bold text-base">Trust, Safety & SA Cost-Sharing</h2>
+                <h2 className="font-bold text-base">Trust, Safety &amp; SA Cost-Sharing</h2>
               </div>
               <button
                 type="button"
@@ -309,34 +296,43 @@ export function AppShell({ children }: AppShellProps) {
             <div className="space-y-3 text-sm text-zinc-700">
               <div className="p-3 rounded-xl bg-brand-50 border border-brand-100">
                 <div className="font-semibold text-brand-800 mb-1">
-                  Bona Fide Lift Club (NLTA Compliant)
+                  Bona Fide Lift Club (NLTA Section 69 Exempt Cost-Sharing)
                 </div>
                 <p className="text-xs leading-relaxed text-brand-900/90">
                   LiftShare SA connects private car owners who are already making a trip
-                  (e.g. Montagu ↔ Robertson) with neighbours travelling the same route.
-                  Payments are strictly a shared contribution toward fuel and running costs,
-                  not a commercial taxi service.
+                  with neighbours travelling the same route. Contributions strictly share
+                  fuel, tolls, and running costs without profit — operating a commercial
+                  taxi service for gain is prohibited under Section 69 of South Africa&apos;s
+                  National Land Transport Act (Act 5 of 2009).
                 </p>
               </div>
 
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
                 <div className="font-semibold text-amber-900 mb-1">
-                  Verification & Pickup Safety
+                  Privacy, Verification &amp; Pickup Safety
                 </div>
                 <ul className="text-xs space-y-1 text-amber-950/90 list-disc pl-4">
-                  <li>Check driver vehicle make, colour & plate before getting in.</li>
-                  <li>Meet at well-lit public spots (e.g. Montagu Spar, Engen, Robertson Checkers).</li>
-                  <li>Use <strong>Share My Trip</strong> on any ride to send driver & plate details to family via WhatsApp.</li>
+                  <li>
+                    Driver registration plates, mobile numbers &amp; exact pickup points stay
+                    hidden publicly and only unlock after booking confirmation.
+                  </li>
+                  <li>
+                    Check driver vehicle make, colour &amp; plate before getting in, and meet
+                    at well-lit public spots.
+                  </li>
+                  <li>
+                    Add an Emergency Contact in your Profile to 1-tap send live trip details
+                    via <strong>Share My Trip</strong> on WhatsApp.
+                  </li>
                 </ul>
               </div>
 
               <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200">
                 <div className="font-semibold text-zinc-900 mb-1">
-                  Flexible Local Payments &amp; POPIA Protection
+                  POPIA &amp; Operator Disclosures
                 </div>
                 <p className="text-xs leading-relaxed text-zinc-600">
-                  Agree on the fuel contribution in chat and settle directly via Cash,
-                  instant EFT, or SnapScan. Operated as a subsidiary of{' '}
+                  Operated as a subsidiary of{' '}
                   <strong>ClubRugbyTickets (Pty) Ltd</strong> and protected under South
                   Africa&apos;s POPIA — view our{' '}
                   <Link
@@ -344,7 +340,7 @@ export function AppShell({ children }: AppShellProps) {
                     onClick={() => setShowSafetyModal(false)}
                     className="text-brand-700 font-semibold underline"
                   >
-                    POPIA Privacy Notice
+                    POPIA &amp; NLTA Legal Notice
                   </Link>
                   .
                 </p>

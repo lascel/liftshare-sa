@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
-import { deleteTrip, getTripById, listRequestsForTrip } from '@/lib/db';
+import {
+  deleteTrip,
+  getTripById,
+  hasConfirmedRequestForTrip,
+  listRequestsForTrip,
+} from '@/lib/db';
 import { deleteFacebookPostsAsync } from '@/lib/facebook';
+import { sanitizeRequestForViewer, sanitizeTripForViewer } from '@/lib/privacy';
 import { getOptionalCurrentUser } from '@/lib/session';
 
 export const runtime = 'nodejs';
@@ -12,23 +18,38 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
-    const trip = await getTripById(id);
-    if (!trip) {
+    const rawTrip = await getTripById(id);
+    if (!rawTrip) {
       return NextResponse.json({ error: 'Trip not found' }, { status: 404 });
     }
 
     const currentUser = await getOptionalCurrentUser();
     if (!currentUser) {
-      return NextResponse.json({ trip, requests: [] });
+      return NextResponse.json({
+        trip: sanitizeTripForViewer(rawTrip, { viewerId: null, isConfirmedPassenger: false }),
+        requests: [],
+      });
     }
+
+    const isConfirmedPassenger =
+      currentUser.id !== rawTrip.driverId
+        ? await hasConfirmedRequestForTrip(id, currentUser.id)
+        : false;
+    const trip = sanitizeTripForViewer(rawTrip, {
+      viewerId: currentUser.id,
+      isConfirmedPassenger,
+    });
 
     const allRequests = await listRequestsForTrip(id);
     const visibleRequests =
-      currentUser.id === trip.driverId
+      currentUser.id === rawTrip.driverId
         ? allRequests
         : allRequests.filter((r) => r.passengerId === currentUser.id);
 
-    return NextResponse.json({ trip, requests: visibleRequests });
+    return NextResponse.json({
+      trip,
+      requests: visibleRequests.map((r) => sanitizeRequestForViewer(r, currentUser.id)),
+    });
   } catch (err) {
     console.error('GET /api/trips/[id] failed:', err);
     return NextResponse.json({ error: 'Failed to load trip' }, { status: 500 });
@@ -49,7 +70,7 @@ export async function DELETE(
     const currentUser = await getOptionalCurrentUser();
     if (!currentUser) {
       return NextResponse.json(
-        { error: 'Please register a profile first on the Profile page.' },
+        { error: 'Please sign in first on the Profile page.' },
         { status: 401 }
       );
     }

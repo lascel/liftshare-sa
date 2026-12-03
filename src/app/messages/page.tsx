@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ArrowRight, Calendar, MessageCircle } from 'lucide-react';
 import { listRequestsForUser } from '@/lib/db';
+import { sanitizeRequestForViewer } from '@/lib/privacy';
 import { getOptionalCurrentUser } from '@/lib/session';
 import { formatTripDate } from '@/lib/towns';
 
@@ -26,25 +27,25 @@ export default async function MessagesPage() {
           </div>
           <div>
             <h2 className="font-semibold text-zinc-900 text-sm">
-              Register a Profile to View Messages
+              Sign In to View Messages
             </h2>
             <p className="text-xs text-zinc-500 mt-1">
-              Once you register on the Profile page, your ride chats and seat requests
-              will appear here.
+              Sign in or create a free account on the Profile page to coordinate pickup spots and seat requests.
             </p>
           </div>
           <Link
-            href="/profile#register-driver"
+            href="/profile"
             className="inline-block px-4 py-2 rounded-xl bg-brand-700 text-white text-xs font-semibold hover:bg-brand-800"
           >
-            Create Profile
+            Sign In / Register
           </Link>
         </div>
       </div>
     );
   }
 
-  const requests = await listRequestsForUser(currentUser.id);
+  const rawRequests = await listRequestsForUser(currentUser.id);
+  const requests = rawRequests.map((r) => sanitizeRequestForViewer(r, currentUser.id));
 
   return (
     <div className="space-y-4">

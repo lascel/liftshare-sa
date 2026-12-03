@@ -110,6 +110,32 @@ export default function PrivacyNoticePage() {
               </li>
             </ul>
           </div>
+
+          <div className="p-3.5 rounded-xl bg-zinc-50 border border-zinc-200">
+            <h2 className="font-bold text-zinc-900 mb-1">
+              4. Legal Status — Bona Fide Lift Club (NLTA Section 69)
+            </h2>
+            <ul className="list-disc pl-4 space-y-1 text-zinc-700">
+              <li>
+                <strong>Non-Profit Cost Sharing:</strong> LiftShare SA is strictly a
+                fuel and running-cost sharing community for private motorists already
+                travelling a route, aligned with the lift-club exemption under{' '}
+                <strong>Section 69 of the National Land Transport Act (Act 5 of 2009)</strong>.
+              </li>
+              <li>
+                <strong>No Commercial Taxi Operations:</strong> Advertising trips for
+                commercial profit, chauffeur/taxi operations, or soliciting rides without a
+                scheduled private journey is prohibited.
+              </li>
+              <li>
+                <strong>Membership vs. Verification:</strong> Driver passes (7-Day Free
+                Trial, R30 7-Day Pass, R80 30-Day Pass) cover platform access only and
+                never confer commercial operating licences or automatic driver
+                verification. ID and driver&apos;s licence verification remain separate
+                administrative reviews.
+              </li>
+            </ul>
+          </div>
         </div>
 
         <div className="pt-1 flex flex-wrap gap-2">

@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowLeftRight,
   ArrowRight,
@@ -11,14 +12,17 @@ import {
   Car,
   CheckCircle2,
   Clock,
+  Lock,
   MapPin,
   MessageCircle,
   Navigation,
+  Phone,
   Share2,
   ShieldCheck,
   Star,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { LocationMap } from '@/components/LocationMap';
 import {
@@ -27,9 +31,12 @@ import {
   getTownCoords,
   haversineKm,
 } from '@/lib/location';
+import { formatSaWhatsAppNumber } from '@/lib/privacy';
 import { formatTripDate } from '@/lib/towns';
 import type {
+  Review,
   RideRequestWithDetails,
+  SafetyReportCategory,
   TripOption,
   TripWithDriver,
   User,
@@ -39,15 +46,21 @@ interface TripDetailClientProps {
   trip: TripWithDriver;
   currentUser: User | null;
   existingRequests: RideRequestWithDetails[];
+  driverReviews: Review[];
 }
 
 export function TripDetailClient({
   trip,
   currentUser,
   existingRequests,
+  driverReviews,
 }: TripDetailClientProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const createdCountParam = Number(searchParams.get('created') ?? 0);
+
   const isOwner = Boolean(currentUser && trip.driverId === currentUser.id);
+  const unlocked = Boolean(trip.exactPickupUnlocked || isOwner);
   const myExistingRequest =
     currentUser && !isOwner
       ? existingRequests.find(
@@ -67,6 +80,14 @@ export function TripDetailClient({
   const [error, setError] = useState<string | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
 
+  // Safety report modal
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportCategory, setReportCategory] =
+    useState<SafetyReportCategory>('fake_listing');
+  const [reportDetails, setReportDetails] = useState('');
+  const [submittingReport, setSubmittingReport] = useState(false);
+  const [reportStatusMsg, setReportStatusMsg] = useState<string | null>(null);
+
   const vehicleLine = [
     trip.driver.vehicleColor,
     trip.driver.vehicleMake,
@@ -85,7 +106,14 @@ export function TripDetailClient({
       : getTownCoords(trip.destination);
   const routeKm =
     pickupCoords && destCoords
-      ? Math.round(haversineKm(pickupCoords.lat, pickupCoords.lng, destCoords.lat, destCoords.lng))
+      ? Math.round(
+          haversineKm(
+            pickupCoords.lat,
+            pickupCoords.lng,
+            destCoords.lat,
+            destCoords.lng
+          )
+        )
       : null;
 
   async function handleShareTrip() {
@@ -93,10 +121,29 @@ export function TripDetailClient({
       trip.isReturn && trip.returnTime
         ? ` | Return: ${trip.returnTime}`
         : ' (One-way)';
-    const pinLine = pickupCoords
-      ? `\nPickup Map: ${buildGoogleMapsPinUrl(pickupCoords.lat, pickupCoords.lng)}`
-      : '';
-    const summary = `LiftShare SA Trip Safety Info:\nRoute: ${trip.origin} → ${trip.destination}\nDate: ${trip.tripDate} at ${trip.departureTime}${returnPart}\nDriver: ${trip.driver.name} (${trip.driver.phone})\nVehicle: ${vehicleLine}${trip.driver.vehiclePlate ? ` · Plate ${trip.driver.vehiclePlate}` : ''}\nPickup: ${trip.pickupPoint}${pinLine}`;
+    const pinLine =
+      unlocked && pickupCoords
+        ? `\nPickup Map: ${buildGoogleMapsPinUrl(pickupCoords.lat, pickupCoords.lng)}`
+        : '';
+    const driverContact =
+      unlocked && trip.driver.phone ? ` (${trip.driver.phone})` : '';
+    const platePart =
+      unlocked && trip.driver.vehiclePlate
+        ? ` · Plate ${trip.driver.vehiclePlate}`
+        : '';
+    const summary = `LiftShare SA Trip Safety Info:\nRoute: ${trip.origin} → ${trip.destination}\nDate: ${trip.tripDate} at ${trip.departureTime}${returnPart}\nDriver: ${trip.driver.name}${driverContact}\nVehicle: ${vehicleLine || 'Private vehicle'}${platePart}\nPickup: ${trip.pickupPoint}${pinLine}`;
+
+    if (currentUser?.emergencyContactPhone) {
+      const waNumber = formatSaWhatsAppNumber(currentUser.emergencyContactPhone);
+      if (waNumber) {
+        window.open(
+          `https://wa.me/${waNumber}?text=${encodeURIComponent(summary)}`,
+          '_blank',
+          'noopener,noreferrer'
+        );
+        return;
+      }
+    }
 
     try {
       if (navigator.share) {
@@ -162,6 +209,37 @@ export function TripDetailClient({
     }
   }
 
+  async function handleSubmitReport(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmittingReport(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          reportedUserId: trip.driverId,
+          tripId: trip.id,
+          requestId: myExistingRequest?.id ?? null,
+          category: reportCategory,
+          details: reportDetails,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setError(data.error ?? 'Could not submit safety report.');
+        return;
+      }
+      setShowReportModal(false);
+      setReportDetails('');
+      setReportStatusMsg(
+        'Safety report submitted to LiftShare SA administrators for review.'
+      );
+    } finally {
+      setSubmittingReport(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -198,10 +276,36 @@ export function TripDetailClient({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-zinc-200 text-xs font-semibold text-zinc-700 hover:border-brand-300 hover:text-brand-700 shadow-sm"
           >
             <Share2 className="w-3.5 h-3.5" />
-            {shareCopied ? 'Copied Safety Summary!' : 'Share My Trip'}
+            {shareCopied
+              ? 'Copied Safety Summary!'
+              : currentUser?.emergencyContactPhone
+                ? 'WhatsApp Emergency Contact'
+                : 'Share My Trip'}
           </button>
+          {currentUser && !isOwner && (
+            <button
+              type="button"
+              onClick={() => setShowReportModal(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-50 shadow-sm"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              Report
+            </button>
+          )}
         </div>
       </div>
+
+      {createdCountParam > 1 && (
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-brand-900">
+          Published {createdCountParam} recurring lifts to the feed. Below is your first scheduled trip date.
+        </div>
+      )}
+
+      {reportStatusMsg && (
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-brand-900">
+          {reportStatusMsg}
+        </div>
+      )}
 
       {/* Main Trip Card */}
       <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-4">
@@ -265,14 +369,14 @@ export function TripDetailClient({
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-zinc-600">
             <span className="inline-flex items-center gap-1">
               <MapPin className="w-3.5 h-3.5 text-brand-700" />
-              {trip.pickupPoint || `${trip.origin} Town Centre`}
+              {trip.pickupPoint || `${trip.origin} area`}
             </span>
             <div className="flex items-center gap-3">
               <span className="inline-flex items-center gap-1 font-semibold text-brand-800">
                 <Users className="w-3.5 h-3.5" />
                 {trip.seatsAvailable} of {trip.totalSeats} seats open
               </span>
-              {pickupCoords && (
+              {unlocked && pickupCoords && (
                 <a
                   href={buildGoogleMapsDirectionsUrl(pickupCoords.lat, pickupCoords.lng)}
                   target="_blank"
@@ -287,6 +391,18 @@ export function TripDetailClient({
           </div>
         </div>
 
+        {/* Privacy Protection Notice when unconfirmed */}
+        {!unlocked && (
+          <div className="flex items-start gap-2 p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-blue-950">
+            <Lock className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+            <span>
+              <strong>Safety &amp; Privacy Protected:</strong> Vehicle registration plate,
+              driver mobile number &amp; exact pickup coordinates stay private until your
+              seat request is confirmed by the driver.
+            </span>
+          </div>
+        )}
+
         {/* Route & Pickup Map */}
         {(pickupCoords || destCoords) && (
           <div className="space-y-1.5">
@@ -295,7 +411,12 @@ export function TripDetailClient({
               heightClass="h-52"
               pickup={
                 pickupCoords
-                  ? { ...pickupCoords, label: trip.pickupPoint || trip.origin }
+                  ? {
+                      ...pickupCoords,
+                      label: unlocked
+                        ? trip.pickupPoint || trip.origin
+                        : `${trip.origin} general area`,
+                    }
                   : null
               }
               destination={
@@ -304,7 +425,9 @@ export function TripDetailClient({
             />
             {routeKm !== null && (
               <div className="text-[11px] text-zinc-500 text-right">
-                Direct corridor span ~{routeKm} km (green = pickup, amber = destination)
+                Direct corridor span ~{routeKm} km (
+                {unlocked ? 'exact pickup pin unlocked' : 'town-centre area pin shown publicly'}
+                )
               </div>
             )}
           </div>
@@ -319,7 +442,7 @@ export function TripDetailClient({
 
         {/* Driver & Vehicle */}
         <div className="border-t border-zinc-100 pt-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-full bg-brand-100 text-brand-800 font-bold text-sm flex items-center justify-center">
                 {trip.driver.name
@@ -329,24 +452,41 @@ export function TripDetailClient({
                   .join('')}
               </div>
               <div>
-                <div className="font-bold text-sm text-zinc-900 flex items-center gap-1.5">
-                  {trip.driver.name}
-                  {trip.driver.idVerified && (
-                    <ShieldCheck className="w-4 h-4 text-brand-600" />
+                <div className="font-bold text-sm text-zinc-900 flex items-center gap-1.5 flex-wrap">
+                  <span>{trip.driver.name}</span>
+                  {trip.driver.idVerified && trip.driver.licenseVerified ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-brand-800 text-[10px] font-bold">
+                      <ShieldCheck className="w-3.5 h-3.5 text-brand-600" />
+                      ID &amp; Licence Verified
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-semibold">
+                      Verification Pending
+                    </span>
                   )}
                 </div>
-                <div className="text-xs text-zinc-500 flex items-center gap-2">
+                <div className="text-xs text-zinc-500 flex items-center gap-2 mt-0.5">
                   <span className="inline-flex items-center gap-0.5 text-amber-600 font-semibold">
                     <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
                     {trip.driver.rating.toFixed(1)}
                   </span>
                   <span>· {trip.driver.ridesCount} lifts shared</span>
-                  {trip.driver.licenseVerified && (
-                    <span className="text-brand-700 font-medium">· License Verified</span>
+                  {driverReviews.length > 0 && (
+                    <span>· {driverReviews.length} review{driverReviews.length === 1 ? '' : 's'}</span>
                   )}
                 </div>
               </div>
             </div>
+
+            {unlocked && trip.driver.phone && (
+              <a
+                href={`tel:${trip.driver.phone}`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-brand-800 hover:bg-emerald-100"
+              >
+                <Phone className="w-3.5 h-3.5" />
+                {trip.driver.phone}
+              </a>
+            )}
           </div>
 
           {trip.driver.bio && (
@@ -357,13 +497,38 @@ export function TripDetailClient({
             <Car className="w-4 h-4 text-brand-700 shrink-0" />
             <span>
               <strong>{vehicleLine || 'Private vehicle'}</strong>
-              {trip.driver.vehiclePlate
+              {unlocked && trip.driver.vehiclePlate
                 ? ` · Registration: ${trip.driver.vehiclePlate}`
-                : ''}
+                : ' · Plate unlocked on booking confirmation'}
             </span>
           </div>
         </div>
       </section>
+
+      {driverReviews.length > 0 && (
+        <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-2.5">
+          <h2 className="font-bold text-sm text-zinc-900">
+            Recent Community Reviews ({driverReviews.length})
+          </h2>
+          <div className="space-y-2">
+            {driverReviews.slice(0, 5).map((rev) => (
+              <div
+                key={rev.id}
+                className="p-2.5 rounded-xl bg-zinc-50 border border-zinc-200/70 text-xs space-y-1"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-zinc-900">{rev.reviewerName}</span>
+                  <span className="inline-flex items-center gap-0.5 text-amber-600 font-bold">
+                    <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                    {rev.rating}.0
+                  </span>
+                </div>
+                {rev.comment && <p className="text-zinc-600">{rev.comment}</p>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {error && (
         <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium">
@@ -391,7 +556,8 @@ export function TripDetailClient({
 
           {existingRequests.length === 0 ? (
             <p className="text-xs text-zinc-500">
-              No seat requests yet. Switch to another demo profile (like Zanele) to test requesting a seat on this lift.
+              No seat requests yet. Share this trip link so commuters travelling your route
+              can request a seat.
             </p>
           ) : (
             <div className="space-y-2">
@@ -456,17 +622,17 @@ export function TripDetailClient({
       ) : !currentUser ? (
         <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-5 text-center space-y-2.5">
           <h2 className="font-bold text-sm text-zinc-900">
-            Create a Profile to Request This Seat
+            Sign In or Register to Request This Seat
           </h2>
           <p className="text-xs text-zinc-600">
-            Passengers ride free — register your name &amp; mobile number in 20 seconds
-            to message {trip.driver.name.split(' ')[0]}.
+            Passengers ride free — sign in or register in seconds to message{' '}
+            {trip.driver.name.split(' ')[0]} and unlock confirmed pickup details.
           </p>
           <Link
-            href="/profile#register-driver"
+            href="/profile"
             className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold transition"
           >
-            Register Free to Request Seat
+            Sign In / Register Free
           </Link>
         </section>
       ) : (
@@ -475,7 +641,7 @@ export function TripDetailClient({
           className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-3"
         >
           <h2 className="font-bold text-sm text-zinc-900">
-            Request Seat & Message {trip.driver.name.split(' ')[0]}
+            Request Seat &amp; Message {trip.driver.name.split(' ')[0]}
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -545,7 +711,7 @@ export function TripDetailClient({
               rows={2}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              placeholder={`Hi ${trip.driver.name.split(' ')[0]}, can we meet at ${trip.pickupPoint || trip.origin}?`}
+              placeholder={`Hi ${trip.driver.name.split(' ')[0]}, can we confirm a safe public pickup spot in ${trip.origin}?`}
               className="w-full p-3 rounded-xl border border-zinc-200 bg-zinc-50 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-600"
             />
           </div>
@@ -559,6 +725,81 @@ export function TripDetailClient({
             {submitting ? 'Opening Chat...' : 'Request Seat & Message Driver'}
           </button>
         </form>
+      )}
+
+      {/* Report Safety Issue Modal */}
+      {showReportModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <form
+            onSubmit={handleSubmitReport}
+            className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl p-5 shadow-2xl space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-rose-700 font-bold text-sm">
+                <AlertTriangle className="w-4 h-4" />
+                Report Safety or Listing Issue
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowReportModal(false)}
+                className="p-1 rounded-lg hover:bg-zinc-100 text-zinc-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                Category
+              </label>
+              <select
+                value={reportCategory}
+                onChange={(e) =>
+                  setReportCategory(e.target.value as SafetyReportCategory)
+                }
+                className="w-full h-9 px-3 rounded-xl border border-zinc-200 bg-zinc-50 text-xs"
+              >
+                <option value="fake_listing">Commercial Taxi / Fake Listing</option>
+                <option value="pricing_dispute">Excessive / Unfair Pricing</option>
+                <option value="unsafe_driving">Unsafe Driving</option>
+                <option value="no_show">Driver / Passenger No-Show</option>
+                <option value="harassment">Harassment or Misconduct</option>
+                <option value="other">Other Safety Issue</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                Details for Admin Review
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={reportDetails}
+                onChange={(e) => setReportDetails(e.target.value)}
+                placeholder="Describe what happened..."
+                className="w-full p-3 rounded-xl border border-zinc-200 bg-zinc-50 text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowReportModal(false)}
+                className="px-3 py-2 rounded-xl border border-zinc-200 text-xs font-semibold text-zinc-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submittingReport}
+                className="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold"
+              >
+                {submittingReport ? 'Submitting...' : 'Submit Report'}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );

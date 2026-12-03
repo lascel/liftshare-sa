@@ -66,6 +66,46 @@ export interface User {
   popiaConsentAt: string | null;
   deletionRequestedAt: string | null;
   deletionReason: string | null;
+  emergencyContactName: string | null;
+  emergencyContactPhone: string | null;
+  createdAt: string;
+}
+
+export type SafetyReportCategory =
+  | 'unsafe_driving'
+  | 'no_show'
+  | 'pricing_dispute'
+  | 'harassment'
+  | 'fake_listing'
+  | 'other';
+
+export type SafetyReportStatus = 'open' | 'reviewed' | 'resolved' | 'dismissed';
+
+export interface SafetyReport {
+  id: string;
+  reporterId: string | null;
+  reporterName: string;
+  reportedUserId: string | null;
+  reportedUserName: string;
+  tripId: string | null;
+  requestId: string | null;
+  category: SafetyReportCategory;
+  details: string;
+  status: SafetyReportStatus;
+  adminNote: string;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface Review {
+  id: string;
+  requestId: string;
+  tripId: string;
+  reviewerId: string;
+  reviewerName: string;
+  revieweeId: string;
+  rating: number;
+  comment: string;
   createdAt: string;
 }
 
@@ -94,6 +134,7 @@ export interface TripWithDriver {
   shareToFacebook: boolean;
   facebookPostId: string | null;
   facebookPostedAt: string | null;
+  exactPickupUnlocked?: boolean;
   createdAt: string;
   driver: {
     id: string;

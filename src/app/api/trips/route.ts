@@ -1,14 +1,17 @@
 import { NextResponse } from 'next/server';
-import { getDriverPassInfo } from '@/lib/billing';
+import { getDriverPassInfo, TRIAL_MAX_ACTIVE_TRIPS } from '@/lib/passInfo';
 import {
+  countActiveTripsForDriver,
   createTrip,
   getUserById,
   grantDriverTrialIfEligible,
+  listConfirmedTripIdsForPassenger,
   listTrips,
   updateInlineDriverVehicle,
 } from '@/lib/db';
-import { getTownCoords } from '@/lib/location';
 import { publishTripToFacebookAsync } from '@/lib/facebook';
+import { getTownCoords } from '@/lib/location';
+import { sanitizeTripForViewer } from '@/lib/privacy';
 import { getOptionalCurrentUser } from '@/lib/session';
 import type { PricingMode, TripFilters } from '@/lib/types';
 
@@ -50,7 +53,20 @@ export async function GET(request: Request) {
       lng,
     };
 
-    const trips = await listTrips(filters);
+    const [rawTrips, currentUser] = await Promise.all([
+      listTrips(filters),
+      getOptionalCurrentUser(),
+    ]);
+    const confirmedTripIds = currentUser
+      ? await listConfirmedTripIdsForPassenger(currentUser.id)
+      : new Set<string>();
+
+    const trips = rawTrips.map((t) =>
+      sanitizeTripForViewer(t, {
+        viewerId: currentUser?.id,
+        isConfirmedPassenger: confirmedTripIds.has(t.id),
+      })
+    );
     return NextResponse.json({ trips });
   } catch (err) {
     console.error('GET /api/trips failed:', err);
@@ -63,7 +79,7 @@ export async function POST(request: Request) {
     const currentUser = await getOptionalCurrentUser();
     if (!currentUser) {
       return NextResponse.json(
-        { error: 'Please register a profile first on the Profile page.' },
+        { error: 'Please sign in or register first on the Profile page.' },
         { status: 401 }
       );
     }
@@ -145,6 +161,19 @@ export async function POST(request: Request) {
       );
     }
 
+    // Parse & validate recurringDates (max 10 dates including primary tripDate)
+    const rawRecurring = Array.isArray(body.recurringDates)
+      ? body.recurringDates
+      : [];
+    const targetDatesSet = new Set<string>([tripDate]);
+    for (const item of rawRecurring) {
+      if (typeof item === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.trim())) {
+        targetDatesSet.add(item.trim());
+      }
+      if (targetDatesSet.size >= 10) break;
+    }
+    const targetDates = Array.from(targetDatesSet).sort();
+
     const vehicleMake =
       typeof body.vehicleMake === 'string' ? body.vehicleMake.trim() : '';
     const vehicleModel =
@@ -186,6 +215,19 @@ export async function POST(request: Request) {
       );
     }
 
+    if (freshDriver.driverPlan === 'trial') {
+      const activeCount = await countActiveTripsForDriver(freshDriver.id);
+      if (activeCount + targetDates.length > TRIAL_MAX_ACTIVE_TRIPS) {
+        return NextResponse.json(
+          {
+            error: `Your 7-day free trial includes up to ${TRIAL_MAX_ACTIVE_TRIPS} active lifts (you currently have ${activeCount}). Upgrade to the R80 Monthly Unlimited or R30 7-Day Pass for unlimited trip posting.`,
+            code: 'PASS_REQUIRED',
+          },
+          { status: 402 }
+        );
+      }
+    }
+
     const originFallback = getTownCoords(origin);
     const destFallback = getTownCoords(destination);
     const pickupLat =
@@ -200,30 +242,43 @@ export async function POST(request: Request) {
     const shareToFacebook =
       body.shareToFacebook === undefined ? true : Boolean(body.shareToFacebook);
 
-    const trip = await createTrip({
-      driverId: currentUser.id,
-      origin,
-      destination,
-      tripDate,
-      departureTime,
-      isReturn,
-      returnTime,
-      totalSeats,
-      pricingMode,
-      priceOneWay,
-      priceReturn,
-      pickupPoint: pickupPoint || `${origin} Town Centre`,
-      pickupLat,
-      pickupLng,
-      destLat,
-      destLng,
-      notes,
-      shareToFacebook,
-    });
+    const createdTrips = [];
+    for (let i = 0; i < targetDates.length; i += 1) {
+      const created = await createTrip({
+        driverId: currentUser.id,
+        origin,
+        destination,
+        tripDate: targetDates[i],
+        departureTime,
+        isReturn,
+        returnTime,
+        totalSeats,
+        pricingMode,
+        priceOneWay,
+        priceReturn,
+        pickupPoint: pickupPoint || `${origin} Town Centre`,
+        pickupLat,
+        pickupLng,
+        destLat,
+        destLng,
+        notes,
+        shareToFacebook: i === 0 ? shareToFacebook : false,
+      });
+      createdTrips.push(created);
+    }
 
-    publishTripToFacebookAsync(trip);
+    if (createdTrips[0] && shareToFacebook) {
+      publishTripToFacebookAsync(createdTrips[0]);
+    }
 
-    return NextResponse.json({ trip }, { status: 201 });
+    return NextResponse.json(
+      {
+        trip: createdTrips[0],
+        trips: createdTrips,
+        createdCount: createdTrips.length,
+      },
+      { status: 201 }
+    );
   } catch (err) {
     console.error('POST /api/trips failed:', err);
     return NextResponse.json({ error: 'Failed to create trip' }, { status: 500 });

@@ -5,7 +5,7 @@ import {
   getDriverPassInfo,
   getPayFastConfig,
 } from '@/lib/billing';
-import { listPayments } from '@/lib/db';
+import { countActiveTripsForDriver, listPayments } from '@/lib/db';
 import { getOptionalCurrentUser } from '@/lib/session';
 
 export const runtime = 'nodejs';
@@ -21,6 +21,7 @@ export async function GET() {
       return NextResponse.json({
         currentUser: null,
         passInfo: null,
+        activeTripsCount: 0,
         plans: [DRIVER_PLANS.monthly_100, DRIVER_PLANS.weekly_30],
         payments: [],
         payfast: {
@@ -32,11 +33,15 @@ export async function GET() {
     }
 
     const passInfo = getDriverPassInfo(currentUser);
-    const payments = await listPayments(currentUser.id);
+    const [payments, activeTripsCount] = await Promise.all([
+      listPayments(currentUser.id),
+      countActiveTripsForDriver(currentUser.id),
+    ]);
 
     return NextResponse.json({
       currentUser,
       passInfo,
+      activeTripsCount,
       plans: [DRIVER_PLANS.monthly_100, DRIVER_PLANS.weekly_30],
       payments,
       payfast: {

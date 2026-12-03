@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Car } from 'lucide-react';
 import { PostTripForm } from '@/components/PostTripForm';
+import { countActiveTripsForDriver } from '@/lib/db';
 import { getDriverPassInfo } from '@/lib/passInfo';
 import { getOptionalCurrentUser } from '@/lib/session';
 
@@ -17,18 +18,18 @@ export default async function PostTripPage() {
           <Car className="w-6 h-6" />
         </div>
         <h1 className="text-lg font-bold text-zinc-900">
-          Create Your Driver Profile First
+          Sign In or Register as a Driver
         </h1>
         <p className="text-xs text-zinc-600 leading-relaxed">
-          Register your name, mobile number, and vehicle details to unlock your{' '}
-          <strong>7-Day Free Driver Pass</strong> (or choose R80/month or R30/7-day)
-          before posting lifts across South Africa.
+          Sign in or register your name, mobile number, and vehicle details to unlock your{' '}
+          <strong>7-Day Free Driver Trial</strong> (up to 3 active lifts) or choose R80/month
+          / R30/7-day unlimited posting across South Africa.
         </p>
         <Link
           href="/profile?register=driver#register-driver"
           className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold transition"
         >
-          Register Driver Account
+          Sign In / Register Driver Account
         </Link>
       </div>
     );
@@ -38,5 +39,6 @@ export default async function PostTripPage() {
     redirect('/billing?expired=1');
   }
 
-  return <PostTripForm currentUser={currentUser} />;
+  const activeTripsCount = await countActiveTripsForDriver(currentUser.id);
+  return <PostTripForm currentUser={currentUser} activeTripsCount={activeTripsCount} />;
 }

@@ -10,6 +10,7 @@ import {
   haversineKm,
   PICKUP_LANDMARKS,
 } from './location';
+import { formatPublicDriverName } from './privacy';
 import { getRelativeIsoDate } from './towns';
 import { DRIVER_TRIAL_DAYS } from './passInfo';
 import type {
@@ -23,7 +24,11 @@ import type {
   PopiaErasureStatus,
   PricingMode,
   RequestStatus,
+  Review,
   RideRequestWithDetails,
+  SafetyReport,
+  SafetyReportCategory,
+  SafetyReportStatus,
   TripFilters,
   TripOption,
   TripStatus,
@@ -231,6 +236,32 @@ async function initSchema(client: PoolClient): Promise<void> {
       claim_type TEXT NOT NULL,
       claimed_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS safety_reports (
+      id TEXT PRIMARY KEY,
+      reporter_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      reported_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      trip_id TEXT REFERENCES trips(id) ON DELETE SET NULL,
+      request_id TEXT REFERENCES ride_requests(id) ON DELETE SET NULL,
+      category TEXT NOT NULL,
+      details TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open',
+      admin_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      resolved_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS reviews (
+      id TEXT PRIMARY KEY,
+      request_id TEXT NOT NULL REFERENCES ride_requests(id) ON DELETE CASCADE,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      reviewer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      reviewee_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
+      comment TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      UNIQUE (request_id, reviewer_id)
+    );
   `);
 
   // Safe idempotent alters if tables pre-existed
@@ -239,6 +270,9 @@ async function initSchema(client: PoolClient): Promise<void> {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS popia_consent_version TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_requested_at TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_reason TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS emergency_contact_name TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS emergency_contact_phone TEXT;
     ALTER TABLE trips ADD COLUMN IF NOT EXISTS share_to_facebook INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE trips ADD COLUMN IF NOT EXISTS facebook_post_id TEXT;
     ALTER TABLE trips ADD COLUMN IF NOT EXISTS facebook_posted_at TEXT;
@@ -751,6 +785,9 @@ type RawUserRow = {
   popia_consent_at: string | null;
   deletion_requested_at: string | null;
   deletion_reason: string | null;
+  emergency_contact_name?: string | null;
+  emergency_contact_phone?: string | null;
+  password_hash?: string | null;
   created_at: string;
 };
 
@@ -775,6 +812,8 @@ export function mapUserRow(r: RawUserRow): User {
     popiaConsentAt: r.popia_consent_at ?? null,
     deletionRequestedAt: r.deletion_requested_at ?? null,
     deletionReason: r.deletion_reason ?? null,
+    emergencyContactName: r.emergency_contact_name ?? null,
+    emergencyContactPhone: r.emergency_contact_phone ?? null,
     createdAt: r.created_at,
   };
 }
@@ -1058,16 +1097,54 @@ export async function findDuplicateUserByPhoneOrPlate(
   return { conflict: null };
 }
 
+export async function getUserAuthByPhone(phone: string): Promise<{
+  user: User;
+  passwordHash: string | null;
+} | null> {
+  const pool = await ensureDbInitialized();
+  const normPhone = normalizeSaPhone(phone);
+  if (normPhone.length < 9) return null;
+
+  const res = await pool.query<RawUserRow>('SELECT * FROM users');
+  const match = res.rows.find((r) => normalizeSaPhone(r.phone) === normPhone);
+  if (!match) return null;
+
+  await syncExpiredDriverPassesWithQueryable(pool, match.id);
+  const refreshed = await pool.query<RawUserRow>('SELECT * FROM users WHERE id = $1', [
+    match.id,
+  ]);
+  const row = refreshed.rows[0];
+  if (!row) return null;
+  return {
+    user: mapUserRow(row),
+    passwordHash: row.password_hash ?? null,
+  };
+}
+
+export async function setUserPasswordHash(
+  userId: string,
+  passwordHash: string
+): Promise<void> {
+  const pool = await ensureDbInitialized();
+  await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
+    passwordHash,
+    userId,
+  ]);
+}
+
 export async function createUser(input: {
   name: string;
   phone: string;
   bio: string;
+  passwordHash: string;
   isDriver: boolean;
   registrationPlan?: 'trial' | 'monthly_100' | 'weekly_30';
   vehicleMake: string | null;
   vehicleModel: string | null;
   vehicleColor: string | null;
   vehiclePlate: string | null;
+  emergencyContactName?: string | null;
+  emergencyContactPhone?: string | null;
   popiaConsentAt: string;
 }): Promise<User> {
   const pool = await ensureDbInitialized();
@@ -1091,19 +1168,22 @@ export async function createUser(input: {
   await pool.query(
     `
     INSERT INTO users (
-      id, name, phone, bio, is_driver, id_verified, license_verified,
+      id, name, phone, bio, password_hash, is_driver, id_verified, license_verified,
       rating, rides_count, vehicle_make, vehicle_model, vehicle_color, vehicle_plate,
-      driver_plan, driver_pass_until, trial_used, popia_consent_at, popia_consent_version, created_at
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+      driver_plan, driver_pass_until, trial_used,
+      emergency_contact_name, emergency_contact_phone,
+      popia_consent_at, popia_consent_version, created_at
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
   `,
     [
       id,
       input.name,
       input.phone,
       input.bio,
+      input.passwordHash,
       becomingDriver && !wantsPaidPlan ? 1 : 0,
-      1,
-      becomingDriver && !wantsPaidPlan ? 1 : 0,
+      0,
+      0,
       5.0,
       0,
       input.vehicleMake,
@@ -1113,6 +1193,8 @@ export async function createUser(input: {
       driverPlan,
       driverPassUntil,
       trialUsed,
+      input.emergencyContactName ?? null,
+      input.emergencyContactPhone ?? null,
       input.popiaConsentAt,
       '2026-v1',
       now,
@@ -1141,6 +1223,8 @@ export async function updateUserProfile(
     vehicleModel: string | null;
     vehicleColor: string | null;
     vehiclePlate: string | null;
+    emergencyContactName?: string | null;
+    emergencyContactPhone?: string | null;
   }
 ): Promise<User | null> {
   const pool = await ensureDbInitialized();
@@ -1148,8 +1232,9 @@ export async function updateUserProfile(
     `
     UPDATE users
     SET name = $1, phone = $2, bio = $3, is_driver = $4, id_verified = $5, license_verified = $6,
-        vehicle_make = $7, vehicle_model = $8, vehicle_color = $9, vehicle_plate = $10
-    WHERE id = $11
+        vehicle_make = $7, vehicle_model = $8, vehicle_color = $9, vehicle_plate = $10,
+        emergency_contact_name = $11, emergency_contact_phone = $12
+    WHERE id = $13
   `,
     [
       input.name,
@@ -1162,6 +1247,8 @@ export async function updateUserProfile(
       input.vehicleModel,
       input.vehicleColor,
       input.vehiclePlate,
+      input.emergencyContactName ?? null,
+      input.emergencyContactPhone ?? null,
       userId,
     ]
   );
@@ -1195,7 +1282,7 @@ export async function grantDriverTrialIfEligible(userId: string): Promise<User |
     await pool.query(
       `
       UPDATE users
-      SET is_driver = 1, license_verified = 1, driver_plan = 'trial', driver_pass_until = $1, trial_used = 1
+      SET is_driver = 1, driver_plan = 'trial', driver_pass_until = $1, trial_used = 1
       WHERE id = $2
     `,
       [until, userId]
@@ -1368,13 +1455,60 @@ export async function updateInlineDriverVehicle(
   await pool.query(
     `
     UPDATE users
-    SET is_driver = 1, license_verified = 1,
+    SET is_driver = 1,
         vehicle_make = $1, vehicle_model = $2, vehicle_color = $3, vehicle_plate = $4
     WHERE id = $5
   `,
     [make, model, color || 'White', plate, userId]
   );
   await grantDriverTrialIfEligible(userId);
+}
+
+export async function countActiveTripsForDriver(driverId: string): Promise<number> {
+  const pool = await ensureDbInitialized();
+  const todayIso = getRelativeIsoDate(0);
+  const res = await pool.query<{ cnt: string }>(
+    `
+    SELECT COUNT(*) AS cnt
+    FROM trips
+    WHERE driver_id = $1
+      AND status = 'active'
+      AND trip_date >= $2
+  `,
+    [driverId, todayIso]
+  );
+  return Number(res.rows[0]?.cnt ?? 0);
+}
+
+export async function hasConfirmedRequestForTrip(
+  tripId: string,
+  passengerId: string
+): Promise<boolean> {
+  const pool = await ensureDbInitialized();
+  const res = await pool.query<{ cnt: string }>(
+    `
+    SELECT COUNT(*) AS cnt
+    FROM ride_requests
+    WHERE trip_id = $1 AND passenger_id = $2 AND status = 'confirmed'
+  `,
+    [tripId, passengerId]
+  );
+  return Number(res.rows[0]?.cnt ?? 0) > 0;
+}
+
+export async function listConfirmedTripIdsForPassenger(
+  passengerId: string
+): Promise<Set<string>> {
+  const pool = await ensureDbInitialized();
+  const res = await pool.query<{ trip_id: string }>(
+    `
+    SELECT DISTINCT trip_id
+    FROM ride_requests
+    WHERE passenger_id = $1 AND status = 'confirmed'
+  `,
+    [passengerId]
+  );
+  return new Set(res.rows.map((r) => r.trip_id));
 }
 
 export async function deleteTrip(id: string): Promise<void> {
@@ -1956,8 +2090,6 @@ export async function approvePaymentAndExtendPass(
       `
       UPDATE users
       SET is_driver = 1,
-          id_verified = 1,
-          license_verified = 1,
           driver_plan = $1,
           driver_pass_until = $2,
           trial_used = 1
@@ -2024,7 +2156,7 @@ export async function adminUpdateDriverPass(
       await client.query(
         `
         UPDATE users
-        SET is_driver = 1, id_verified = 1, license_verified = 1,
+        SET is_driver = 1,
             driver_plan = $1, driver_pass_until = $2, trial_used = 1
         WHERE id = $3
       `,
@@ -2056,7 +2188,7 @@ export async function adminUpdateDriverPass(
     await pool.query(
       `
       UPDATE users
-      SET is_driver = 1, id_verified = 1, license_verified = 1,
+      SET is_driver = 1,
           driver_plan = 'trial', driver_pass_until = $1, trial_used = 1
       WHERE id = $2
     `,
@@ -2595,4 +2727,258 @@ export async function getFacebookSyncStats(): Promise<{
     publishedCount,
     pendingCount: Math.max(0, sharedTripsCount - publishedCount),
   };
+}
+
+// ==========================================
+// Safety Reports & Post-Confirmation Reviews
+// ==========================================
+
+export async function createSafetyReport(input: {
+  reporterId: string;
+  reportedUserId: string;
+  tripId?: string | null;
+  requestId?: string | null;
+  category: SafetyReportCategory;
+  details: string;
+}): Promise<SafetyReport> {
+  const pool = await ensureDbInitialized();
+  const id = `rep-${crypto.randomUUID().slice(0, 8)}`;
+  const now = new Date().toISOString();
+
+  await pool.query(
+    `
+    INSERT INTO safety_reports (
+      id, reporter_id, reported_user_id, trip_id, request_id, category, details, status, admin_note, created_at
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,'open','',$8)
+  `,
+    [
+      id,
+      input.reporterId,
+      input.reportedUserId,
+      input.tripId ?? null,
+      input.requestId ?? null,
+      input.category,
+      input.details,
+      now,
+    ]
+  );
+
+  const list = await listSafetyReports();
+  const created = list.find((r) => r.id === id);
+  if (!created) throw new Error('Failed to load created safety report');
+  return created;
+}
+
+export async function listSafetyReports(): Promise<SafetyReport[]> {
+  const pool = await ensureDbInitialized();
+  const res = await pool.query<{
+    id: string;
+    reporter_id: string | null;
+    reporter_name: string | null;
+    reported_user_id: string | null;
+    reported_user_name: string | null;
+    trip_id: string | null;
+    request_id: string | null;
+    category: SafetyReportCategory;
+    details: string;
+    status: SafetyReportStatus;
+    admin_note: string;
+    created_at: string;
+    resolved_at: string | null;
+  }>(`
+    SELECT
+      sr.*,
+      rep.name AS reporter_name,
+      sub.name AS reported_user_name
+    FROM safety_reports sr
+    LEFT JOIN users rep ON rep.id = sr.reporter_id
+    LEFT JOIN users sub ON sub.id = sr.reported_user_id
+    ORDER BY
+      CASE WHEN sr.status = 'open' THEN 0 ELSE 1 END ASC,
+      sr.created_at DESC
+  `);
+
+  return res.rows.map((r) => ({
+    id: r.id,
+    reporterId: r.reporter_id,
+    reporterName: r.reporter_name ?? '[Removed User]',
+    reportedUserId: r.reported_user_id,
+    reportedUserName: r.reported_user_name ?? '[Removed User]',
+    tripId: r.trip_id,
+    requestId: r.request_id,
+    category: r.category,
+    details: r.details,
+    status: r.status,
+    adminNote: r.admin_note ?? '',
+    createdAt: r.created_at,
+    resolvedAt: r.resolved_at,
+  }));
+}
+
+export async function resolveSafetyReport(
+  reportId: string,
+  status: SafetyReportStatus,
+  adminNote?: string
+): Promise<SafetyReport | null> {
+  const pool = await ensureDbInitialized();
+  const resolvedAt =
+    status === 'resolved' || status === 'dismissed' ? new Date().toISOString() : null;
+  const res = await pool.query(
+    `
+    UPDATE safety_reports
+    SET status = $1,
+        admin_note = COALESCE(NULLIF($2, ''), admin_note),
+        resolved_at = $3
+    WHERE id = $4
+    RETURNING id
+  `,
+    [status, adminNote ?? '', resolvedAt, reportId]
+  );
+  if ((res.rowCount ?? 0) === 0) return null;
+  const list = await listSafetyReports();
+  return list.find((r) => r.id === reportId) ?? null;
+}
+
+export async function createReview(input: {
+  requestId: string;
+  tripId: string;
+  reviewerId: string;
+  revieweeId: string;
+  rating: number;
+  comment: string;
+}): Promise<{ ok: true; review: Review } | { ok: false; status: number; error: string }> {
+  const pool = await ensureDbInitialized();
+  const id = `rev-${crypto.randomUUID().slice(0, 8)}`;
+  const now = new Date().toISOString();
+
+  const existing = await pool.query<{ id: string }>(
+    'SELECT id FROM reviews WHERE request_id = $1 AND reviewer_id = $2',
+    [input.requestId, input.reviewerId]
+  );
+  if (existing.rows.length > 0) {
+    return { ok: false, status: 409, error: 'You have already submitted a review for this booking.' };
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `
+      INSERT INTO reviews (id, request_id, trip_id, reviewer_id, reviewee_id, rating, comment, created_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+    `,
+      [
+        id,
+        input.requestId,
+        input.tripId,
+        input.reviewerId,
+        input.revieweeId,
+        input.rating,
+        input.comment,
+        now,
+      ]
+    );
+
+    const avgRes = await client.query<{ avg_rating: string; rev_cnt: string }>(
+      'SELECT AVG(rating) AS avg_rating, COUNT(*) AS rev_cnt FROM reviews WHERE reviewee_id = $1',
+      [input.revieweeId]
+    );
+    const avgRating = Number(Number(avgRes.rows[0]?.avg_rating ?? 5.0).toFixed(1));
+    const revCnt = Number(avgRes.rows[0]?.rev_cnt ?? 0);
+
+    await client.query(
+      `
+      UPDATE users
+      SET rating = $1,
+          rides_count = GREATEST(rides_count, $2)
+      WHERE id = $3
+    `,
+      [avgRating, revCnt, input.revieweeId]
+    );
+
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  const reviews = await listReviewsForRequest(input.requestId);
+  const created = reviews.find((r) => r.id === id);
+  if (!created) throw new Error('Failed to load created review');
+  return { ok: true, review: created };
+}
+
+export async function listReviewsForUser(userId: string): Promise<Review[]> {
+  const pool = await ensureDbInitialized();
+  const res = await pool.query<{
+    id: string;
+    request_id: string;
+    trip_id: string;
+    reviewer_id: string;
+    reviewer_name: string;
+    reviewee_id: string;
+    rating: number;
+    comment: string;
+    created_at: string;
+  }>(
+    `
+    SELECT r.*, u.name AS reviewer_name
+    FROM reviews r
+    JOIN users u ON u.id = r.reviewer_id
+    WHERE r.reviewee_id = $1
+    ORDER BY r.created_at DESC
+    LIMIT 20
+  `,
+    [userId]
+  );
+
+  return res.rows.map((r) => ({
+    id: r.id,
+    requestId: r.request_id,
+    tripId: r.trip_id,
+    reviewerId: r.reviewer_id,
+    reviewerName: formatPublicDriverName(r.reviewer_name),
+    revieweeId: r.reviewee_id,
+    rating: Number(r.rating),
+    comment: r.comment,
+    createdAt: r.created_at,
+  }));
+}
+
+export async function listReviewsForRequest(requestId: string): Promise<Review[]> {
+  const pool = await ensureDbInitialized();
+  const res = await pool.query<{
+    id: string;
+    request_id: string;
+    trip_id: string;
+    reviewer_id: string;
+    reviewer_name: string;
+    reviewee_id: string;
+    rating: number;
+    comment: string;
+    created_at: string;
+  }>(
+    `
+    SELECT r.*, u.name AS reviewer_name
+    FROM reviews r
+    JOIN users u ON u.id = r.reviewer_id
+    WHERE r.request_id = $1
+    ORDER BY r.created_at DESC
+  `,
+    [requestId]
+  );
+
+  return res.rows.map((r) => ({
+    id: r.id,
+    requestId: r.request_id,
+    tripId: r.trip_id,
+    reviewerId: r.reviewer_id,
+    reviewerName: formatPublicDriverName(r.reviewer_name),
+    revieweeId: r.reviewee_id,
+    rating: Number(r.rating),
+    comment: r.comment,
+    createdAt: r.created_at,
+  }));
 }

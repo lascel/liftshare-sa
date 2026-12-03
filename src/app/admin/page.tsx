@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Copy,
   LogOut,
@@ -18,6 +19,8 @@ import type {
   DriverPassInfo,
   Payment,
   PopiaErasureRequest,
+  SafetyReport,
+  SafetyReportStatus,
   User,
 } from '@/lib/types';
 import { AdminAnalyticsCharts } from '@/components/AdminAnalyticsCharts';
@@ -36,12 +39,14 @@ interface AdminOverview {
     pendingEftCount: number;
     totalDriversCount: number;
     pendingPopiaCount?: number;
+    openReportsCount?: number;
   };
   analytics?: AdminAnalytics;
   pendingPayments?: Payment[];
   allPayments?: Payment[];
   users?: AdminUserRow[];
   popiaRequests?: PopiaErasureRequest[];
+  safetyReports?: SafetyReport[];
 }
 
 interface FacebookTripRow {
@@ -263,6 +268,26 @@ export default function AdminPage() {
     }
   }
 
+  async function handleReportAction(reportId: string, status: SafetyReportStatus) {
+    setBusyId(`rep-${reportId}`);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/reports/${reportId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) {
+        const j = (await res.json()) as { error?: string };
+        setError(j.error ?? 'Failed to update safety report.');
+        return;
+      }
+      await loadOverview();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   if (loading || !data?.authenticated) {
     return (
       <div className="bg-white rounded-2xl border border-zinc-200 p-6 text-center text-xs text-zinc-500">
@@ -276,6 +301,8 @@ export default function AdminPage() {
   const allPayments = data.allPayments ?? [];
   const users = data.users ?? [];
   const popiaRequests = data.popiaRequests ?? [];
+  const safetyReports = data.safetyReports ?? [];
+  const openReports = safetyReports.filter((r) => r.status === 'open');
   const pendingPopia = popiaRequests.filter((r) => r.status === 'pending');
   const completedPopia = popiaRequests.filter((r) => r.status !== 'pending');
 
@@ -460,6 +487,84 @@ export default function AdminPage() {
           )}
         </section>
       )}
+
+      {/* Safety Reports Queue */}
+      <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-3">
+        <div>
+          <h2 className="font-bold text-sm text-zinc-900 flex items-center gap-1.5">
+            <AlertTriangle className="w-4 h-4 text-rose-700" />
+            Safety &amp; Conduct Reports ({openReports.length} open)
+          </h2>
+          <p className="text-[11px] text-zinc-500 mt-0.5">
+            Review reports filed by riders or drivers and take action if needed.
+          </p>
+        </div>
+
+        {safetyReports.length === 0 ? (
+          <p className="text-xs text-zinc-500">No safety reports submitted yet.</p>
+        ) : (
+          <div className="space-y-2.5 max-h-[45dvh] scroll-y-panel pr-1">
+            {safetyReports.map((rep) => (
+              <div
+                key={rep.id}
+                className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  rep.status === 'open'
+                    ? 'bg-rose-50/70 border-rose-200'
+                    : 'bg-zinc-50 border-zinc-200/80'
+                }`}
+              >
+                <div className="text-xs space-y-0.5">
+                  <div className="font-bold text-zinc-900 flex items-center gap-1.5 flex-wrap">
+                    <span className="uppercase text-[10px] px-2 py-0.5 rounded bg-white border border-zinc-200">
+                      {rep.category.replace('_', ' ')}
+                    </span>
+                    <span>Reported: {rep.reportedUserName}</span>
+                    <span className="font-normal text-zinc-500">
+                      (by {rep.reporterName})
+                    </span>
+                  </div>
+                  <div className="text-zinc-700">{rep.details}</div>
+                  <div className="text-[11px] text-zinc-500">
+                    Status: <strong className="capitalize">{rep.status}</strong> ·{' '}
+                    {new Date(rep.createdAt).toLocaleString('en-ZA')}
+                  </div>
+                </div>
+
+                {rep.status === 'open' || rep.status === 'reviewed' ? (
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {rep.reportedUserId && (
+                      <button
+                        type="button"
+                        disabled={busyId !== null}
+                        onClick={() => handleUserAction(rep.reportedUserId!, 'expire')}
+                        className="px-2.5 py-1.5 rounded-lg border border-rose-300 bg-white text-rose-700 hover:bg-rose-50 text-xs font-semibold"
+                      >
+                        Suspend Pass
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busyId === `rep-${rep.id}`}
+                      onClick={() => handleReportAction(rep.id, 'resolved')}
+                      className="px-3 py-1.5 rounded-lg bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold"
+                    >
+                      Resolve
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === `rep-${rep.id}`}
+                      onClick={() => handleReportAction(rep.id, 'dismissed')}
+                      className="px-2.5 py-1.5 rounded-lg border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100 text-xs font-semibold"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* POPIA Data Removal Requests */}
       <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-3">
