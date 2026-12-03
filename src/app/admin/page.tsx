@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Copy,
   LogOut,
+  Mail,
   Share2,
   ShieldCheck,
   Trash2,
@@ -47,6 +48,9 @@ interface AdminOverview {
   users?: AdminUserRow[];
   popiaRequests?: PopiaErasureRequest[];
   safetyReports?: SafetyReport[];
+  settings?: {
+    adminContactEmail?: string;
+  };
 }
 
 interface FacebookTripRow {
@@ -84,6 +88,8 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [contactEmailInput, setContactEmailInput] = useState('clubrugbytickets@gmail.com');
+  const [contactEmailSaved, setContactEmailSaved] = useState<string | null>(null);
 
   const loadOverview = useCallback(async () => {
     try {
@@ -98,6 +104,9 @@ export default function AdminPage() {
           return;
         }
         setData(json);
+        if (json.settings?.adminContactEmail) {
+          setContactEmailInput(json.settings.adminContactEmail);
+        }
       }
       if (fbRes.ok) {
         const fbJson = (await fbRes.json()) as FacebookSyncOverview;
@@ -288,6 +297,37 @@ export default function AdminPage() {
     }
   }
 
+  async function handleSaveContactEmail(e: React.FormEvent) {
+    e.preventDefault();
+    setBusyId('save-email');
+    setError(null);
+    setContactEmailSaved(null);
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminContactEmail: contactEmailInput }),
+      });
+      const json = (await res.json()) as {
+        adminContactEmail?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setError(json.error ?? 'Failed to update admin contact email.');
+        return;
+      }
+      if (json.adminContactEmail) {
+        setContactEmailInput(json.adminContactEmail);
+      }
+      setContactEmailSaved(
+        'Footer admin contact email updated live across the site (no Docker rebuild required).'
+      );
+      window.dispatchEvent(new Event('liftshare:session-updated'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   if (loading || !data?.authenticated) {
     return (
       <div className="bg-white rounded-2xl border border-zinc-200 p-6 text-center text-xs text-zinc-500">
@@ -332,6 +372,43 @@ export default function AdminPage() {
           {error}
         </div>
       )}
+
+      {/* Live Site Contact Email Setting (No Rebuild Needed) */}
+      <form
+        onSubmit={handleSaveContactEmail}
+        className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-2.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-bold text-sm text-zinc-900 flex items-center gap-1.5">
+              <Mail className="w-4 h-4 text-brand-700" />
+              Footer Admin Contact Email (Updates Live — No Rebuild Needed)
+            </h2>
+            <p className="text-[11px] text-zinc-500">
+              Displayed at the bottom of every page in the app footer. Changes save directly to PostgreSQL.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="email"
+            value={contactEmailInput}
+            onChange={(e) => setContactEmailInput(e.target.value)}
+            placeholder="clubrugbytickets@gmail.com"
+            className="flex-1 h-9 px-3 rounded-xl border border-zinc-200 bg-zinc-50 text-xs"
+          />
+          <button
+            type="submit"
+            disabled={busyId === 'save-email'}
+            className="h-9 px-4 rounded-xl bg-brand-700 hover:bg-brand-800 disabled:opacity-60 text-white text-xs font-semibold shrink-0"
+          >
+            {busyId === 'save-email' ? 'Saving...' : 'Save Contact Email'}
+          </button>
+        </div>
+        {contactEmailSaved && (
+          <div className="text-xs font-semibold text-brand-800">{contactEmailSaved}</div>
+        )}
+      </form>
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">

@@ -3,6 +3,7 @@ import { buildAdminAnalytics } from '@/lib/adminAnalytics';
 import { isAdminAuthenticated } from '@/lib/adminAuth';
 import { getDriverPassInfo } from '@/lib/billing';
 import {
+  getAdminContactEmail,
   getFacebookSyncStats,
   listPayments,
   listPopiaErasureRequests,
@@ -21,13 +22,14 @@ export async function GET() {
       return NextResponse.json({ authenticated: false });
     }
 
-    const [allPayments, rawUsers, popiaRequests, fbStats, safetyReports] =
+    const [allPayments, rawUsers, popiaRequests, fbStats, safetyReports, adminContactEmail] =
       await Promise.all([
         listPayments(),
         listUsers(),
         listPopiaErasureRequests(),
         getFacebookSyncStats(),
         listSafetyReports(),
+        getAdminContactEmail(),
       ]);
     const fbCfg = getFacebookConfig();
 
@@ -62,6 +64,9 @@ export async function GET() {
       users,
       popiaRequests,
       safetyReports,
+      settings: {
+        adminContactEmail,
+      },
       facebook: {
         configured: fbCfg.enabled,
         pageUrl: fbCfg.pageUrl,

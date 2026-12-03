@@ -2982,3 +2982,34 @@ export async function listReviewsForRequest(requestId: string): Promise<Review[]
     createdAt: r.created_at,
   }));
 }
+
+export const DEFAULT_ADMIN_CONTACT_EMAIL = 'clubrugbytickets@gmail.com';
+
+export async function getAdminContactEmail(): Promise<string> {
+  const pool = await ensureDbInitialized();
+  const res = await pool.query<{ value: string }>(
+    "SELECT value FROM app_settings WHERE key = 'admin_contact_email' LIMIT 1"
+  );
+  const stored = res.rows[0]?.value?.trim();
+  if (stored) return stored;
+  return process.env.ADMIN_CONTACT_EMAIL?.trim() || DEFAULT_ADMIN_CONTACT_EMAIL;
+}
+
+export async function setAdminContactEmail(email: string): Promise<string> {
+  const pool = await ensureDbInitialized();
+  const cleaned = email.trim();
+  const now = new Date().toISOString();
+  if (!cleaned) {
+    await pool.query("DELETE FROM app_settings WHERE key = 'admin_contact_email'");
+    return getAdminContactEmail();
+  }
+  await pool.query(
+    `
+    INSERT INTO app_settings (key, value, updated_at)
+    VALUES ('admin_contact_email', $1, $2)
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at
+  `,
+    [cleaned, now]
+  );
+  return cleaned;
+}

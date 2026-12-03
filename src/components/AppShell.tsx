@@ -26,6 +26,7 @@ export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [adminContactEmail, setAdminContactEmail] = useState('clubrugbytickets@gmail.com');
   const [pendingCount, setPendingCount] = useState(0);
   const [showSafetyModal, setShowSafetyModal] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -39,8 +40,12 @@ export function AppShell({ children }: AppShellProps) {
       if (uRes.ok) {
         const uData = (await uRes.json()) as {
           currentUser: User | null;
+          adminContactEmail?: string;
         };
         setCurrentUser(uData.currentUser);
+        if (uData.adminContactEmail) {
+          setAdminContactEmail(uData.adminContactEmail);
+        }
       }
       if (rRes.ok) {
         const rData = (await rRes.json()) as { requests: Array<{ status: string }> };
@@ -234,7 +239,7 @@ export function AppShell({ children }: AppShellProps) {
       {/* Main Content */}
       <main className="flex-1 max-w-4xl w-full mx-auto px-2.5 sm:px-4 pt-4 pb-24 md:pb-10">
         {children}
-        <footer className="mt-8 pt-4 border-t border-zinc-200/70 text-center text-[11px] text-zinc-500 space-x-2">
+        <footer className="mt-8 pt-4 border-t border-zinc-200/70 text-center text-[11px] text-zinc-500 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
           <span>
             LiftShare SA · A subsidiary of{' '}
             <strong className="text-zinc-700">ClubRugbyTickets (Pty) Ltd</strong>
@@ -243,6 +248,20 @@ export function AppShell({ children }: AppShellProps) {
           <Link href="/privacy" className="text-brand-700 hover:underline font-medium">
             POPIA &amp; NLTA Notice
           </Link>
+          {adminContactEmail && (
+            <>
+              <span>·</span>
+              <span>
+                Admin Contact:{' '}
+                <a
+                  href={`mailto:${adminContactEmail}`}
+                  className="text-brand-700 hover:underline font-medium"
+                >
+                  {adminContactEmail}
+                </a>
+              </span>
+            </>
+          )}
         </footer>
       </main>
 

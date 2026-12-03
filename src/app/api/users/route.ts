@@ -9,6 +9,7 @@ import { getPayFastConfig } from '@/lib/billing';
 import {
   createUser,
   findDuplicateUserByPhoneOrPlate,
+  getAdminContactEmail,
   getUserAuthByPhone,
   hasUsedDriverTrialBefore,
   setUserPasswordHash,
@@ -21,9 +22,13 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const currentUser = await getOptionalCurrentUser();
+    const [currentUser, adminContactEmail] = await Promise.all([
+      getOptionalCurrentUser(),
+      getAdminContactEmail(),
+    ]);
     return NextResponse.json({
       currentUser,
+      adminContactEmail,
       payfastSandbox: getPayFastConfig().sandbox,
     });
   } catch (err) {
