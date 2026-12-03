@@ -214,7 +214,7 @@ export function AppShell({ children }: AppShellProps) {
                       onClick={() => setShowUserMenu(false)}
                       className="block text-center text-xs font-semibold text-amber-800 hover:bg-amber-50 rounded-lg py-1.5"
                     >
-                      Driver Pass (R100/mo · R30/7d)
+                      Driver Pass (R80/mo · R30/7d)
                     </Link>
                     <Link
                       href="/profile"

@@ -37,7 +37,7 @@ User sessions use the `liftshare_user_id` cookie (`src/lib/session.ts`); Admin e
 | Method | Endpoint | Auth | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/billing` | Session | Returns `{ currentUser, passInfo, plans, payments, payfast, eftDetails }`. |
-| `POST` | `/api/payments/checkout` | Session | Initiates `monthly_100` (R100/30d) or `weekly_30` (R30/7d) checkout via `eft` (returns bank details + reference) or `payfast` (returns signed `payfastUrl` + form `fields`). |
+| `POST` | `/api/payments/checkout` | Session | Initiates `monthly_100` (R80/30d) or `weekly_30` (R30/7d) checkout via `eft` (returns bank details + reference) or `payfast` (returns signed `payfastUrl` + form `fields`). |
 | `POST` | `/api/payments/payfast/itn` | PayFast Signature | Receives PayFast Instant Transaction Notification (`application/x-www-form-urlencoded`), verifies MD5 signature + gross amount, extends driver pass, sets `is_driver = 1`, and sends Web Push alert. |
 | `POST` | `/api/payments/payfast/sandbox-complete` | Session (Sandbox only) | Confirms pending PayFast payment locally when `PAYFAST_SANDBOX=true` (returns `403` in live mode). |
 

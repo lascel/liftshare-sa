@@ -376,7 +376,7 @@ export default function ProfilePage() {
                   {passInfo.isActive
                     ? `${passInfo.daysLeft} day(s) remaining · Unlimited lifts`
                     : passInfo.status === 'expired'
-                      ? 'Switched to Passenger — pay R100/mo or R30/7-day to restore Driver status'
+                      ? 'Switched to Passenger — pay R80/mo or R30/7-day to restore Driver status'
                       : 'Passengers ride free · Add a car for 7-day free driver pass'}
                 </div>
               </div>
@@ -581,7 +581,7 @@ export default function ProfilePage() {
                     },
                     {
                       id: 'monthly_100',
-                      title: 'R100 / 30 days',
+                      title: 'R80 / 30 days',
                       sub: `${payfastSandbox ? 'PayFast Sandbox' : 'PayFast Live'} · Unlimited`,
                     },
                     {
@@ -650,7 +650,7 @@ export default function ProfilePage() {
           {registering
             ? 'Preparing Account & PayFast...'
             : newIsDriver && newDriverPlan !== 'trial'
-              ? `Register & Pay R${newDriverPlan === 'monthly_100' ? 100 : 30} via ${payfastSandbox ? 'PayFast Sandbox' : 'PayFast'}`
+              ? `Register & Pay R${newDriverPlan === 'monthly_100' ? 80 : 30} via ${payfastSandbox ? 'PayFast Sandbox' : 'PayFast'}`
               : 'Create & Switch to Account'}
         </button>
       </form>

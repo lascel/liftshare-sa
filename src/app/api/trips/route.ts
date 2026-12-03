@@ -179,7 +179,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            'Your driver membership has expired. Choose the R100 Monthly Pass or R30 7-Day Pass on the Billing page to post lifts.',
+            'Your driver membership has expired. Choose the R80 Monthly Pass or R30 7-Day Pass on the Billing page to post lifts.',
           code: 'PASS_REQUIRED',
         },
         { status: 402 }

@@ -180,7 +180,7 @@ export function TripFeed({ initialTrips }: TripFeedProps) {
           <div className="pr-7 space-y-2.5">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[11px] font-bold">
               <Car className="w-3.5 h-3.5" />
-              7-Day Free Driver Pass · R100/mo Unlimited or R30/7d
+              7-Day Free Driver Pass · R80/mo Unlimited or R30/7d
             </div>
 
             <div>

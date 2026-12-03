@@ -303,7 +303,7 @@ export default function BillingPage() {
             <p className="leading-relaxed">
               Your 7-day free pass or subscription has ended, so your account
               was automatically switched to <strong>Passenger</strong>. Choose{' '}
-              <strong>R100 Monthly Unlimited (30 days)</strong> or{' '}
+              <strong>R80 Monthly Unlimited (30 days)</strong> or{' '}
               <strong>R30 7-Day Pass</strong> below — your status will
               automatically switch back to <strong>Driver</strong> as soon as
               payment is received.
@@ -342,7 +342,7 @@ export default function BillingPage() {
           </div>
           <p className="text-xs text-amber-900 leading-relaxed">
             Create your LiftShare SA driver profile first to activate your 7-Day Free
-            Driver Pass or purchase a R100 Monthly / R30 7-Day Pass below.
+            Driver Pass or purchase a R80 Monthly / R30 7-Day Pass below.
           </p>
           <Link
             href="/profile?register=driver#register-driver"
@@ -397,7 +397,7 @@ export default function BillingPage() {
         </div>
       )}
 
-      {/* Plan Cards: R100 Monthly Unlimited & R30 7-Day Pass */}
+      {/* Plan Cards: R80 Monthly Unlimited & R30 7-Day Pass */}
       <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {plans.map((plan) => {
           const isMonthly = plan.id === 'monthly_100';

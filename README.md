@@ -17,7 +17,7 @@ LiftShare SA connects verified private car owners already travelling between Sou
   - **100% Free for Passengers** — no booking fees to browse, request seats, or chat.
   - **7-Day Free Driver Pass** for new driver registrations.
   - **Automatic Passenger Downgrade on Expiry:** When a driver's 7-day free pass or paid pass expires, the account automatically switches to **Passenger** (preserving saved vehicle details) and `/post` redirects to `/billing?expired=1`.
-  - **Automatic Driver Reactivation on Payment:** Choosing **R100 Monthly Unlimited (30d)** or **R30 7-Day Pass (7d)** via **PayFast** or **Manual EFT** immediately switches the account back to **Driver** as soon as payment completes.
+  - **Automatic Driver Reactivation on Payment:** Choosing **R80 Monthly Unlimited (30d)** or **R30 7-Day Pass (7d)** via **PayFast** or **Manual EFT** immediately switches the account back to **Driver** as soon as payment completes.
 - **Lock-Screen Web Push Notifications:** Real-time browser/PWA alerts via VAPID (`web-push` + `/sw.js`) for seat requests, confirmations/declines, fuel fee updates, chat messages/GPS pins, and driver pass activations.
 - **Facebook Page Auto-Publishing:** Optional Meta Graph API publishing of POPIA-safe ride summaries to your LiftShare SA Facebook Page, dynamic Open Graph `/trips/[id]` previews, automatic `[FULL]`/cancellation/POPIA post sync, and 1-click Admin post copy/publish.
 - **POPIA Compliance (Act 4 of 2013):** Explicit registration consent, `/privacy` notice under ClubRugbyTickets (Pty) Ltd, Section 23 JSON data export (`/api/popia/export`), and Section 24 user erasure workflow with Admin audit trail.

@@ -210,7 +210,7 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
             </div>
             <p className="text-xs text-amber-900">
               Your 7-day free driver pass or previous pass has expired, so your status changed to Passenger. Choose the{' '}
-              <strong>R100 Monthly Unlimited Pass (30 days)</strong> or{' '}
+              <strong>R80 Monthly Unlimited Pass (30 days)</strong> or{' '}
               <strong>R30 7-Day Pass</strong> to restore Driver status immediately on payment.
             </p>
             <Link
@@ -218,7 +218,7 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold"
             >
               <CreditCard className="w-3.5 h-3.5" />
-              Activate R100 / R30 Driver Pass
+              Activate R80 / R30 Driver Pass
             </Link>
           </div>
         ) : passInfo.isActive ? (

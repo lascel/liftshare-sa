@@ -67,7 +67,7 @@ export default function PrivacyNoticePage() {
                 and use <em>Share My Trip</em>.
               </li>
               <li>
-                <strong>Driver Membership Billing:</strong> Recording R100 Monthly /
+                <strong>Driver Membership Billing:</strong> Recording R80 Monthly /
                 R30 7-Day pass references and approvals.
               </li>
               <li>

@@ -9,7 +9,7 @@ Operated for **LiftShare SA**, a subsidiary of **ClubRugbyTickets (Pty) Ltd**.
 - **Passengers:** Always **100% Free** (no platform or booking fee). Passengers pay fuel contributions directly to drivers via cash, EFT, or SnapScan.
 - **Drivers (Car Owners):**
   - **7-Day Free Driver Pass (`trial`):** Granted automatically to new driver registrations (`DRIVER_TRIAL_DAYS = 7` in `src/lib/passInfo.ts`) or when an eligible passenger adds a vehicle.
-  - **Monthly Unlimited Pass (`monthly_100`):** **R100** for **30 days** of unlimited ride posts.
+  - **Monthly Unlimited Pass (`monthly_100`):** **R80** for **30 days** of unlimited ride posts.
   - **7-Day Pass (`weekly_30`):** **R30** for **7 days** of ride posts (ideal for occasional or weekend trips).
 
 ---
@@ -18,7 +18,7 @@ Operated for **LiftShare SA**, a subsidiary of **ClubRugbyTickets (Pty) Ltd**.
 
 1. **New Driver Registration (`/profile` or `/api/users`):**
    - Selecting `R0 / 7-Day Free Pass` activates `is_driver = 1`, `driver_plan = 'trial'`, and `driver_pass_until = now + 7 days`.
-   - Selecting `R100 / 30 days` or `R30 / 7 days` creates the account with saved vehicle details (`is_driver = 0`, `driver_plan = 'expired'`) and immediately launches PayFast checkout; `is_driver` switches to `1` as soon as payment completes.
+   - Selecting `R80 / 30 days` or `R30 / 7 days` creates the account with saved vehicle details (`is_driver = 0`, `driver_plan = 'expired'`) and immediately launches PayFast checkout; `is_driver` switches to `1` as soon as payment completes.
 2. **Automatic Downgrade to Passenger (`syncExpiredDriverPasses` in `src/lib/db.ts`):**
    - Whenever users/sessions are queried (`ensureDbInitialized`, `listUsers`, `getUserById`), any user whose `driver_plan IN ('trial', 'monthly_100', 'weekly_30')` has `driver_pass_until <= NOW()` is automatically updated to:
      - `is_driver = 0` (account status switched to **Passenger**)

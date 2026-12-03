@@ -506,7 +506,7 @@ export function AdminAnalyticsCharts({ analytics }: AdminAnalyticsChartsProps) {
                 </p>
               </div>
               <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-brand-800 text-[11px] font-bold">
-                R100 / R30 Passes
+                R80 / R30 Passes
               </span>
             </div>
 

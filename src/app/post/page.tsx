@@ -21,7 +21,7 @@ export default async function PostTripPage() {
         </h1>
         <p className="text-xs text-zinc-600 leading-relaxed">
           Register your name, mobile number, and vehicle details to unlock your{' '}
-          <strong>7-Day Free Driver Pass</strong> (or choose R100/month or R30/7-day)
+          <strong>7-Day Free Driver Pass</strong> (or choose R80/month or R30/7-day)
           before posting lifts across South Africa.
         </p>
         <Link

@@ -287,7 +287,7 @@ export default function AdminPage() {
             Admin · Passes & Verification
           </h1>
           <p className="text-xs text-zinc-500">
-            Manage R100 Monthly & R30 7-Day driver memberships
+            Manage R80 Monthly & R30 7-Day driver memberships
           </p>
         </div>
         <button
@@ -660,7 +660,7 @@ export default function AdminPage() {
                   onClick={() => handleUserAction(u.id, 'grant_monthly')}
                   className="px-2.5 py-1 rounded-lg bg-brand-700 text-white text-[11px] font-semibold hover:bg-brand-800 shrink-0"
                 >
-                  +30d (R100)
+                  +30d (R80)
                 </button>
                 <button
                   type="button"

@@ -17,7 +17,7 @@ export const DRIVER_PLANS: Record<DriverPlanId, DriverPlanConfig> = {
     id: 'monthly_100',
     name: 'Monthly Unlimited Driver Pass',
     shortLabel: 'Monthly Unlimited',
-    amountZar: 100,
+    amountZar: 80,
     durationDays: 30,
     badge: 'Best Value',
     description:
@@ -58,7 +58,7 @@ export function getDriverPassInfo(
       ? '7-Day Free Driver Pass'
       : user.driverPlan === 'weekly_30'
         ? '7-Day Driver Pass (R30)'
-        : 'Monthly Unlimited Pass (R100)';
+        : 'Monthly Unlimited Pass (R80)';
 
     return {
       isActive: true,
