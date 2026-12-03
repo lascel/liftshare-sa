@@ -4,7 +4,7 @@
   [string]$FallbackPyFile = "",
   [string]$VpsHost = "",
   [string]$SshCredFile = "",
-  [string]$AppUrl = "https://102-68-97-35.sslip.io",
+  [string]$AppUrl = "https://www.liftshare-sa.co.za",
   [switch]$RestartLocalDocker
 )
 
