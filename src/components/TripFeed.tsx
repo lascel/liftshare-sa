@@ -16,7 +16,6 @@ import {
   Plus,
   RotateCcw,
   Search,
-  ShieldCheck,
   SlidersHorizontal,
   Star,
   X,
@@ -188,7 +187,7 @@ export function TripFeed({ initialTrips }: TripFeedProps) {
                 Driving with empty seats? Share your trip &amp; split petrol!
               </h2>
               <p className="text-xs text-emerald-100/95 mt-0.5 leading-relaxed">
-                Register as a verified car owner to post your trips across South
+                Register as a car owner to post your trips across South
                 Africa, split fuel costs with commuters, and keep 100% of fuel
                 contributions.
               </p>
@@ -221,7 +220,7 @@ export function TripFeed({ initialTrips }: TripFeedProps) {
               Find a Lift Across South Africa
             </h1>
             <p className="text-xs text-zinc-500">
-              Verified local car owners splitting fuel costs
+              Private motorists sharing empty seats &amp; fuel costs · Vet drivers independently
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -704,12 +703,6 @@ export function TripFeed({ initialTrips }: TripFeedProps) {
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900 truncate">
                         <span className="truncate">{trip.driver.name}</span>
-                        {(trip.driver.idVerified || trip.driver.licenseVerified) && (
-                          <ShieldCheck
-                            className="w-3.5 h-3.5 text-brand-600 shrink-0"
-                            aria-label="ID & License Verified"
-                          />
-                        )}
                         <span className="inline-flex items-center gap-0.5 text-amber-600 font-semibold shrink-0">
                           <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
                           {trip.driver.rating.toFixed(1)}

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createRideRequest, getTripById } from '@/lib/db';
+import { createRideRequest, getTripById, isIdentifierBanned } from '@/lib/db';
 import { sanitizeRequestForViewer } from '@/lib/privacy';
 import { notifyUserAsync } from '@/lib/push';
 import { getOptionalCurrentUser } from '@/lib/session';
@@ -34,6 +34,28 @@ export async function POST(
     }
 
     const body = (await request.json()) as Record<string, unknown>;
+    const banCheck = await isIdentifierBanned(
+      currentUser.phone,
+      currentUser.vehiclePlate
+    );
+    if (banCheck.banned) {
+      return NextResponse.json(
+        {
+          error:
+            'Your account has been restricted from LiftShare SA following a safety review.',
+        },
+        { status: 403 }
+      );
+    }
+    if (body.termsAccepted !== true) {
+      return NextResponse.json(
+        {
+          error:
+            'Please confirm that LiftShare SA does not verify drivers or vehicles and that you travel at your own risk.',
+        },
+        { status: 400 }
+      );
+    }
     const tripOption: TripOption =
       body.tripOption === 'return' && trip.isReturn ? 'return' : 'one_way';
     const seatsRequested = Number(body.seatsRequested ?? 1);

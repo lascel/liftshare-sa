@@ -128,11 +128,16 @@ export default function PrivacyNoticePage() {
                 scheduled private journey is prohibited.
               </li>
               <li>
-                <strong>Membership vs. Verification:</strong> Driver passes (7-Day Free
-                Trial, R30 7-Day Pass, R80 30-Day Pass) cover platform access only and
-                never confer commercial operating licences or automatic driver
-                verification. ID and driver&apos;s licence verification remain separate
-                administrative reviews.
+                <strong>Membership vs. Platform Role:</strong> Driver passes (7-Day Free
+                Trial, R30 7-Day Pass, R80 30-Day Pass) pay strictly for noticeboard
+                listing access and never confer commercial operating licences, insurance,
+                or verification/endorsement by LiftShare SA. LiftShare SA does not verify
+                IDs, driver&apos;s licences, or vehicles — users are solely responsible for
+                vetting each other under our{' '}
+                <Link href="/terms" className="text-brand-700 font-semibold underline">
+                  Terms of Use &amp; Own-Risk Notice
+                </Link>
+                .
               </li>
             </ul>
           </div>

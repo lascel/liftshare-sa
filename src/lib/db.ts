@@ -28,6 +28,7 @@ import type {
   RideRequestWithDetails,
   SafetyReport,
   SafetyReportCategory,
+  SafetyReportSeverity,
   SafetyReportStatus,
   TripFilters,
   TripOption,
@@ -244,11 +245,19 @@ async function initSchema(client: PoolClient): Promise<void> {
       trip_id TEXT REFERENCES trips(id) ON DELETE SET NULL,
       request_id TEXT REFERENCES ride_requests(id) ON DELETE SET NULL,
       category TEXT NOT NULL,
+      severity TEXT NOT NULL DEFAULT 'standard',
       details TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'open',
       admin_note TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
       resolved_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS banned_identifiers (
+      identifier_hash TEXT PRIMARY KEY,
+      identifier_type TEXT NOT NULL,
+      reason TEXT NOT NULL DEFAULT '',
+      banned_at TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS reviews (
@@ -268,11 +277,13 @@ async function initSchema(client: PoolClient): Promise<void> {
   await client.query(`
     ALTER TABLE users ADD COLUMN IF NOT EXISTS popia_consent_at TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS popia_consent_version TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_requested_at TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_reason TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS emergency_contact_name TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS emergency_contact_phone TEXT;
+    ALTER TABLE safety_reports ADD COLUMN IF NOT EXISTS severity TEXT NOT NULL DEFAULT 'standard';
     ALTER TABLE trips ADD COLUMN IF NOT EXISTS share_to_facebook INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE trips ADD COLUMN IF NOT EXISTS facebook_post_id TEXT;
     ALTER TABLE trips ADD COLUMN IF NOT EXISTS facebook_posted_at TEXT;
@@ -392,7 +403,7 @@ async function seedIfEmpty(client: PoolClient): Promise<void> {
       'user-zanele',
       'Zanele Khumalo',
       '071 605 4492',
-      'Montagu resident working part-time in Robertson. Verified phone & SA ID.',
+      'Montagu resident working part-time in Robertson.',
       0,
       1,
       0,
@@ -783,6 +794,7 @@ type RawUserRow = {
   driver_pass_until: string | null;
   trial_used: number;
   popia_consent_at: string | null;
+  terms_accepted_at?: string | null;
   deletion_requested_at: string | null;
   deletion_reason: string | null;
   emergency_contact_name?: string | null;
@@ -810,6 +822,7 @@ export function mapUserRow(r: RawUserRow): User {
     driverPassUntil: r.driver_pass_until ?? null,
     trialUsed: Boolean(r.trial_used),
     popiaConsentAt: r.popia_consent_at ?? null,
+    termsAcceptedAt: r.terms_accepted_at ?? null,
     deletionRequestedAt: r.deletion_requested_at ?? null,
     deletionReason: r.deletion_reason ?? null,
     emergencyContactName: r.emergency_contact_name ?? null,
@@ -854,6 +867,7 @@ type RawTripJoinRow = {
   vehicle_model: string | null;
   vehicle_color: string | null;
   vehicle_plate: string | null;
+  driver_created_at: string;
 };
 
 function mapTripJoinRow(r: RawTripJoinRow): TripWithDriver {
@@ -903,6 +917,7 @@ function mapTripJoinRow(r: RawTripJoinRow): TripWithDriver {
       vehicleModel: r.vehicle_model,
       vehicleColor: r.vehicle_color,
       vehiclePlate: r.vehicle_plate,
+      createdAt: r.driver_created_at,
     },
   };
 }
@@ -920,7 +935,8 @@ const TRIP_SELECT_SQL = `
     u.vehicle_make,
     u.vehicle_model,
     u.vehicle_color,
-    u.vehicle_plate
+    u.vehicle_plate,
+    u.created_at AS driver_created_at
   FROM trips t
   JOIN users u ON u.id = t.driver_id
 `;
@@ -1146,6 +1162,7 @@ export async function createUser(input: {
   emergencyContactName?: string | null;
   emergencyContactPhone?: string | null;
   popiaConsentAt: string;
+  termsAcceptedAt?: string | null;
 }): Promise<User> {
   const pool = await ensureDbInitialized();
   const id = `user-${crypto.randomUUID().slice(0, 8)}`;
@@ -1172,8 +1189,8 @@ export async function createUser(input: {
       rating, rides_count, vehicle_make, vehicle_model, vehicle_color, vehicle_plate,
       driver_plan, driver_pass_until, trial_used,
       emergency_contact_name, emergency_contact_phone,
-      popia_consent_at, popia_consent_version, created_at
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+      popia_consent_at, popia_consent_version, terms_accepted_at, created_at
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
   `,
     [
       id,
@@ -1197,6 +1214,7 @@ export async function createUser(input: {
       input.emergencyContactPhone ?? null,
       input.popiaConsentAt,
       '2026-v1',
+      input.termsAcceptedAt ?? input.popiaConsentAt,
       now,
     ]
   );
@@ -2730,8 +2748,134 @@ export async function getFacebookSyncStats(): Promise<{
 }
 
 // ==========================================
-// Safety Reports & Post-Confirmation Reviews
+// Ban Blocklist, Safety Reports & Reviews
 // ==========================================
+
+export function hashBannedIdentifier(
+  idType: 'phone' | 'plate',
+  normalizedValue: string
+): string {
+  return crypto
+    .createHash('sha256')
+    .update(`liftshare-sa-ban:${idType}:${normalizedValue}`)
+    .digest('hex');
+}
+
+export async function banUserIdentifiers(
+  phone?: string | null,
+  vehiclePlate?: string | null,
+  reason = 'Removed following safety review'
+): Promise<void> {
+  const pool = await ensureDbInitialized();
+  const now = new Date().toISOString();
+  const normPhone = normalizeSaPhone(phone ?? '');
+  const normPlate = normalizeVehiclePlate(vehiclePlate);
+
+  if (normPhone.length >= 9) {
+    await pool.query(
+      `
+      INSERT INTO banned_identifiers (identifier_hash, identifier_type, reason, banned_at)
+      VALUES ($1, 'phone', $2, $3)
+      ON CONFLICT (identifier_hash) DO NOTHING
+    `,
+      [hashBannedIdentifier('phone', normPhone), reason, now]
+    );
+  }
+  if (normPlate.length >= 3) {
+    await pool.query(
+      `
+      INSERT INTO banned_identifiers (identifier_hash, identifier_type, reason, banned_at)
+      VALUES ($1, 'plate', $2, $3)
+      ON CONFLICT (identifier_hash) DO NOTHING
+    `,
+      [hashBannedIdentifier('plate', normPlate), reason, now]
+    );
+  }
+}
+
+export async function isIdentifierBanned(
+  phone?: string | null,
+  vehiclePlate?: string | null
+): Promise<{ banned: boolean; matchedBy: 'phone' | 'plate' | null }> {
+  const pool = await ensureDbInitialized();
+  const normPhone = normalizeSaPhone(phone ?? '');
+  const normPlate = normalizeVehiclePlate(vehiclePlate);
+
+  const hashes: string[] = [];
+  if (normPhone.length >= 9) {
+    hashes.push(hashBannedIdentifier('phone', normPhone));
+  }
+  if (normPlate.length >= 3) {
+    hashes.push(hashBannedIdentifier('plate', normPlate));
+  }
+  if (hashes.length === 0) return { banned: false, matchedBy: null };
+
+  const res = await pool.query<{ identifier_type: string }>(
+    'SELECT identifier_type FROM banned_identifiers WHERE identifier_hash = ANY($1::text[]) LIMIT 1',
+    [hashes]
+  );
+  if (res.rows.length === 0) return { banned: false, matchedBy: null };
+  return {
+    banned: true,
+    matchedBy: res.rows[0].identifier_type === 'plate' ? 'plate' : 'phone',
+  };
+}
+
+export async function getSafetyReportById(
+  reportId: string
+): Promise<SafetyReport | null> {
+  const list = await listSafetyReports();
+  return list.find((r) => r.id === reportId) ?? null;
+}
+
+export async function removeAndBanUserFromReport(input: {
+  userId: string;
+  reportId?: string;
+  reason?: string;
+  processedBy?: string;
+}): Promise<{
+  removed: boolean;
+  fbPostIds: string[];
+  auditSummary: string;
+} | null> {
+  const pool = await ensureDbInitialized();
+  const user = await getUserById(input.userId);
+  if (!user) return null;
+
+  const fbPostIds = await listFacebookPostIdsForUser(input.userId);
+  const reason = input.reason?.trim() || 'Removed & banned by Admin after safety review';
+  const now = new Date().toISOString();
+
+  await banUserIdentifiers(user.phone, user.vehiclePlate, reason);
+
+  await pool.query(
+    `
+    UPDATE safety_reports
+    SET status = 'resolved',
+        admin_note = CASE
+          WHEN $1 <> '' THEN $1
+          ELSE 'Account permanently removed and mobile/plate banned by Admin'
+        END,
+        resolved_at = $2
+    WHERE (reported_user_id = $3 OR id = $4)
+      AND status IN ('open', 'reviewed')
+  `,
+    [reason, now, input.userId, input.reportId ?? '']
+  );
+
+  const erasure = await executePopiaUserErasure(
+    input.userId,
+    input.processedBy || 'admin'
+  );
+
+  return {
+    removed: true,
+    fbPostIds,
+    auditSummary:
+      erasure?.auditSummary ??
+      'Removed user & trips and added mobile/plate hashes to safety blocklist.',
+  };
+}
 
 export async function createSafetyReport(input: {
   reporterId: string;
@@ -2739,17 +2883,24 @@ export async function createSafetyReport(input: {
   tripId?: string | null;
   requestId?: string | null;
   category: SafetyReportCategory;
+  severity?: SafetyReportSeverity;
   details: string;
 }): Promise<SafetyReport> {
   const pool = await ensureDbInitialized();
   const id = `rep-${crypto.randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
+  const autoSerious =
+    input.category === 'unsafe_driving' ||
+    input.category === 'under_the_influence' ||
+    input.category === 'harassment';
+  const severity: SafetyReportSeverity =
+    input.severity === 'serious' || autoSerious ? 'serious' : 'standard';
 
   await pool.query(
     `
     INSERT INTO safety_reports (
-      id, reporter_id, reported_user_id, trip_id, request_id, category, details, status, admin_note, created_at
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,'open','',$8)
+      id, reporter_id, reported_user_id, trip_id, request_id, category, severity, details, status, admin_note, created_at
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'open','',$9)
   `,
     [
       id,
@@ -2758,6 +2909,7 @@ export async function createSafetyReport(input: {
       input.tripId ?? null,
       input.requestId ?? null,
       input.category,
+      severity,
       input.details,
       now,
     ]
@@ -2780,6 +2932,7 @@ export async function listSafetyReports(): Promise<SafetyReport[]> {
     trip_id: string | null;
     request_id: string | null;
     category: SafetyReportCategory;
+    severity: SafetyReportSeverity;
     details: string;
     status: SafetyReportStatus;
     admin_note: string;
@@ -2795,23 +2948,38 @@ export async function listSafetyReports(): Promise<SafetyReport[]> {
     LEFT JOIN users sub ON sub.id = sr.reported_user_id
     ORDER BY
       CASE WHEN sr.status = 'open' THEN 0 ELSE 1 END ASC,
+      CASE WHEN sr.severity = 'serious' THEN 0 ELSE 1 END ASC,
       sr.created_at DESC
   `);
+
+  const countsByUser = new Map<string, number>();
+  for (const row of res.rows) {
+    if (row.reported_user_id) {
+      countsByUser.set(
+        row.reported_user_id,
+        (countsByUser.get(row.reported_user_id) ?? 0) + 1
+      );
+    }
+  }
 
   return res.rows.map((r) => ({
     id: r.id,
     reporterId: r.reporter_id,
-    reporterName: r.reporter_name ?? '[Removed User]',
+    reporterName: r.reporter_name ?? '[Removed / Banned User]',
     reportedUserId: r.reported_user_id,
-    reportedUserName: r.reported_user_name ?? '[Removed User]',
+    reportedUserName: r.reported_user_name ?? '[Removed / Banned User]',
     tripId: r.trip_id,
     requestId: r.request_id,
     category: r.category,
+    severity: r.severity === 'serious' ? 'serious' : 'standard',
     details: r.details,
     status: r.status,
     adminNote: r.admin_note ?? '',
     createdAt: r.created_at,
     resolvedAt: r.resolved_at,
+    reportedUserReportCount: r.reported_user_id
+      ? countsByUser.get(r.reported_user_id) ?? 1
+      : undefined,
   }));
 }
 

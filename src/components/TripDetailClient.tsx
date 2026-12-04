@@ -18,7 +18,6 @@ import {
   Navigation,
   Phone,
   Share2,
-  ShieldCheck,
   Star,
   Trash2,
   Users,
@@ -37,6 +36,7 @@ import type {
   Review,
   RideRequestWithDetails,
   SafetyReportCategory,
+  SafetyReportSeverity,
   TripOption,
   TripWithDriver,
   User,
@@ -79,11 +79,14 @@ export function TripDetailClient({
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
+  const [requestTermsAccepted, setRequestTermsAccepted] = useState(false);
 
   // Safety report modal
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportCategory, setReportCategory] =
     useState<SafetyReportCategory>('fake_listing');
+  const [reportSeverity, setReportSeverity] =
+    useState<SafetyReportSeverity>('standard');
   const [reportDetails, setReportDetails] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
   const [reportStatusMsg, setReportStatusMsg] = useState<string | null>(null);
@@ -162,6 +165,12 @@ export function TripDetailClient({
   async function handleRequestSeat(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (!requestTermsAccepted) {
+      setError(
+        'Please accept the Own-Risk Notice and Terms & Conditions (CPA s49) before requesting a seat.'
+      );
+      return;
+    }
     setSubmitting(true);
 
     try {
@@ -172,6 +181,7 @@ export function TripDetailClient({
           tripOption,
           seatsRequested,
           message,
+          termsAccepted: requestTermsAccepted,
         }),
       });
       const data = (await res.json()) as {
@@ -222,6 +232,7 @@ export function TripDetailClient({
           tripId: trip.id,
           requestId: myExistingRequest?.id ?? null,
           category: reportCategory,
+          severity: reportSeverity,
           details: reportDetails,
         }),
       });
@@ -454,16 +465,16 @@ export function TripDetailClient({
               <div>
                 <div className="font-bold text-sm text-zinc-900 flex items-center gap-1.5 flex-wrap">
                   <span>{trip.driver.name}</span>
-                  {trip.driver.idVerified && trip.driver.licenseVerified ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-brand-800 text-[10px] font-bold">
-                      <ShieldCheck className="w-3.5 h-3.5 text-brand-600" />
-                      ID &amp; Licence Verified
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-semibold">
-                      Verification Pending
-                    </span>
-                  )}
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700 text-[10px] font-semibold">
+                    Member since{' '}
+                    {new Date(trip.driver.createdAt).toLocaleDateString('en-ZA', {
+                      month: 'short',
+                      year: 'numeric',
+                    })}
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-semibold">
+                    Self-declared vehicle
+                  </span>
                 </div>
                 <div className="text-xs text-zinc-500 flex items-center gap-2 mt-0.5">
                   <span className="inline-flex items-center gap-0.5 text-amber-600 font-semibold">
@@ -501,6 +512,21 @@ export function TripDetailClient({
                 ? ` · Registration: ${trip.driver.vehiclePlate}`
                 : ' · Plate unlocked on booking confirmation'}
             </span>
+          </div>
+
+          <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-950 leading-relaxed flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <strong>Independent Self-Vetting &amp; Own Risk:</strong> LiftShare SA does
+              not verify driver IDs, licences, roadworthiness, or insurance. Before
+              getting into any vehicle, inspect the driver&apos;s licence, disc, and
+              registration plate yourself, meet in a well-lit public spot, and share
+              your trip details with family.{' '}
+              <Link href="/terms" className="underline font-semibold text-amber-900">
+                Read Terms &amp; Own-Risk Notice
+              </Link>
+              .
+            </div>
           </div>
         </div>
       </section>
@@ -716,6 +742,27 @@ export function TripDetailClient({
             />
           </div>
 
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50/70 border border-amber-200 cursor-pointer">
+            <input
+              type="checkbox"
+              required
+              checked={requestTermsAccepted}
+              onChange={(e) => setRequestTermsAccepted(e.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-brand-700 rounded shrink-0"
+            />
+            <span className="text-[11px] text-amber-950 leading-relaxed">
+              <strong>Own-Risk Notice (CPA s49):</strong> I understand that LiftShare SA
+              is only a noticeboard connecting independent drivers and passengers and does
+              not verify IDs, driving licences, roadworthiness, or insurance. I accept
+              responsibility for checking the vehicle and driver in person and agree to
+              the{' '}
+              <Link href="/terms" className="underline font-semibold text-amber-900">
+                Terms &amp; Own-Risk Notice
+              </Link>
+              .
+            </span>
+          </label>
+
           <button
             type="submit"
             disabled={submitting}
@@ -754,17 +801,46 @@ export function TripDetailClient({
               </label>
               <select
                 value={reportCategory}
-                onChange={(e) =>
-                  setReportCategory(e.target.value as SafetyReportCategory)
-                }
+                onChange={(e) => {
+                  const next = e.target.value as SafetyReportCategory;
+                  setReportCategory(next);
+                  if (
+                    next === 'unsafe_driving' ||
+                    next === 'under_the_influence' ||
+                    next === 'harassment'
+                  ) {
+                    setReportSeverity('serious');
+                  }
+                }}
                 className="w-full h-9 px-3 rounded-xl border border-zinc-200 bg-zinc-50 text-xs"
               >
                 <option value="fake_listing">Commercial Taxi / Fake Listing</option>
                 <option value="pricing_dispute">Excessive / Unfair Pricing</option>
-                <option value="unsafe_driving">Unsafe Driving</option>
+                <option value="unsafe_driving">Unsafe / Reckless Driving</option>
+                <option value="under_the_influence">
+                  Suspected Alcohol / Drug Impairment
+                </option>
+                <option value="harassment">Harassment, Threats, or Misconduct</option>
                 <option value="no_show">Driver / Passenger No-Show</option>
-                <option value="harassment">Harassment or Misconduct</option>
                 <option value="other">Other Safety Issue</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                Severity Level
+              </label>
+              <select
+                value={reportSeverity}
+                onChange={(e) =>
+                  setReportSeverity(e.target.value as SafetyReportSeverity)
+                }
+                className="w-full h-9 px-3 rounded-xl border border-zinc-200 bg-zinc-50 text-xs"
+              >
+                <option value="standard">Standard Issue (Admin Review)</option>
+                <option value="serious">
+                  Serious Safety Issue (Urgent Review / Permanent Removal)
+                </option>
               </select>
             </div>
 
@@ -775,6 +851,7 @@ export function TripDetailClient({
               <textarea
                 rows={3}
                 required
+                minLength={5}
                 value={reportDetails}
                 onChange={(e) => setReportDetails(e.target.value)}
                 placeholder="Describe what happened..."

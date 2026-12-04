@@ -74,6 +74,7 @@ export function ProfileClient({
   const [newEmail, setNewEmail] = useState('');
   const [registering, setRegistering] = useState(false);
   const [newPopiaConsent, setNewPopiaConsent] = useState(false);
+  const [newTermsAccepted, setNewTermsAccepted] = useState(false);
   const [highlightRegister, setHighlightRegister] = useState(false);
 
   // POPIA Erasure Request
@@ -216,6 +217,12 @@ export function ProfileClient({
       setError('Please accept the POPIA Privacy Notice to register an account.');
       return;
     }
+    if (!newTermsAccepted) {
+      setError(
+        'Please accept the Terms of Use & Own-Risk Disclaimer before registering.'
+      );
+      return;
+    }
     if (newPassword.length < 6) {
       setError('Please choose a password of at least 6 characters.');
       return;
@@ -237,6 +244,7 @@ export function ProfileClient({
           isDriver: newIsDriver,
           registrationPlan,
           popiaConsent: newPopiaConsent,
+          termsAccepted: newTermsAccepted,
           vehicleMake: newIsDriver ? newMake : null,
           vehicleModel: newIsDriver ? newModel : null,
           vehicleColor: newIsDriver ? newColor : null,
@@ -304,6 +312,7 @@ export function ProfileClient({
       setNewColor('');
       setNewPlate('');
       setNewPopiaConsent(false);
+      setNewTermsAccepted(false);
       await loadData();
       window.dispatchEvent(new Event('liftshare:session-updated'));
       setStatusMsg('Account created and signed in!');
@@ -477,36 +486,22 @@ export function ProfileClient({
               </div>
             </div>
 
-            {/* Honest Verification Badges */}
+            {/* Neutral Account Facts (Self-Vetting Noticeboard Model) */}
             <div className="flex flex-wrap gap-2 pt-1">
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-100 text-zinc-700 text-xs font-semibold">
                 <CheckCircle2 className="w-3.5 h-3.5 text-brand-700" />
                 Mobile Registered
               </span>
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                  currentUser.idVerified
-                    ? 'bg-emerald-50 text-brand-800'
-                    : 'bg-amber-50 text-amber-900 border border-amber-200'
-                }`}
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                {currentUser.idVerified ? 'SA ID Verified' : 'SA ID Pending Admin Review'}
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-100 text-zinc-700 text-xs font-semibold">
+                Member since{' '}
+                {new Date(currentUser.createdAt).toLocaleDateString('en-ZA', {
+                  month: 'short',
+                  year: 'numeric',
+                })}
               </span>
-              {currentUser.isDriver && (
-                <span
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                    currentUser.licenseVerified
-                      ? 'bg-emerald-50 text-brand-800'
-                      : 'bg-amber-50 text-amber-900 border border-amber-200'
-                  }`}
-                >
-                  <Car className="w-3.5 h-3.5" />
-                  {currentUser.licenseVerified
-                    ? "Driver's Licence Verified"
-                    : 'Licence Pending Admin Review'}
-                </span>
-              )}
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200 text-xs font-semibold">
+                Self-Vetted Community Account
+              </span>
             </div>
 
             {/* Driver Membership Summary */}
@@ -763,8 +758,8 @@ export function ProfileClient({
                 ))}
               </div>
               <p className="text-[11px] text-brand-900/80">
-                Note: Membership plans unlock trip posting only — ID and driver&apos;s
-                licence verification remain separate administrative reviews.
+                Note: Membership plans unlock trip listing capacity only — LiftShare SA
+                does not verify, endorse, or insure drivers or vehicles.
               </p>
 
               {newDriverPlan !== 'trial' && (
@@ -791,7 +786,27 @@ export function ProfileClient({
             I consent to LiftShare SA processing my personal and vehicle info in line
             with the{' '}
             <Link href="/privacy" className="text-brand-700 font-semibold underline">
-              POPIA Privacy &amp; NLTA Notice
+              POPIA Privacy Notice
+            </Link>
+            .
+          </span>
+        </label>
+
+        {/* Conspicuous CPA Section 49 Terms & Own-Risk Notice */}
+        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={newTermsAccepted}
+            onChange={(e) => setNewTermsAccepted(e.target.checked)}
+            className="mt-0.5 rounded border-amber-400 text-brand-700"
+          />
+          <span className="leading-relaxed">
+            <strong>Important Notice (CPA Section 49):</strong> I understand LiftShare SA
+            is an introduction noticeboard only — it does <strong>not</strong> verify
+            IDs, driver&apos;s licences, insurance, or vehicles. I accept full
+            responsibility for vetting co-travellers and agree to the{' '}
+            <Link href="/terms" className="text-brand-800 font-bold underline">
+              Terms of Use &amp; Own-Risk Disclaimer
             </Link>
             .
           </span>

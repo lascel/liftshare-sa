@@ -332,8 +332,8 @@ export function BillingClient({ initialData }: BillingClientProps) {
             <strong>7-Day Free Trial (up to {TRIAL_MAX_ACTIVE_TRIPS} active lifts)</strong>{' '}
             or unlock <strong>Unlimited Trip Posting</strong> with the R30 7-Day or R80
             Monthly Pass. In line with <strong>NLTA Section 69</strong>, LiftShare SA is
-            strictly non-profit fuel cost-sharing — passes do not grant commercial taxi
-            rights or automatic ID/licence verification.
+            a non-profit introduction platform only — driver passes cover listing access and
+            do not verify, endorse, or insure drivers or vehicles.
           </p>
         </div>
       </div>
@@ -603,8 +603,12 @@ export function BillingClient({ initialData }: BillingClientProps) {
         <div className="flex items-center gap-1.5">
           <BadgeCheck className="w-3.5 h-3.5 text-brand-700" />
           <span>
-            Paying for a driver membership unlocks posting capacity only — ID &amp;
-            driver&apos;s licence verification remain independent checks.
+            Paying for a driver membership unlocks listing capacity only — LiftShare SA
+            does not screen or verify drivers or vehicles. See our{' '}
+            <Link href="/terms" className="font-semibold text-brand-700 underline">
+              Terms &amp; Risk Notice
+            </Link>
+            .
           </span>
         </div>
         <div>

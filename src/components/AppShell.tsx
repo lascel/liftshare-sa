@@ -209,7 +209,14 @@ export function AppShell({ children }: AppShellProps) {
                         onClick={() => setShowUserMenu(false)}
                         className="block px-2.5 py-1.5 rounded-xl text-[11px] font-medium text-zinc-600 hover:bg-zinc-100"
                       >
-                        POPIA Privacy &amp; NLTA Notice
+                        POPIA Privacy Notice
+                      </Link>
+                      <Link
+                        href="/terms"
+                        onClick={() => setShowUserMenu(false)}
+                        className="block px-2.5 py-1.5 rounded-xl text-[11px] font-medium text-zinc-600 hover:bg-zinc-100"
+                      >
+                        Terms &amp; Own-Risk Disclaimer
                       </Link>
                       <button
                         type="button"
@@ -246,7 +253,11 @@ export function AppShell({ children }: AppShellProps) {
           </span>
           <span>·</span>
           <Link href="/privacy" className="text-brand-700 hover:underline font-medium">
-            POPIA &amp; NLTA Notice
+            POPIA Privacy
+          </Link>
+          <span>·</span>
+          <Link href="/terms" className="text-brand-700 hover:underline font-medium">
+            Terms &amp; Risk Notice
           </Link>
           {adminContactEmail && (
             <>
@@ -328,38 +339,49 @@ export function AppShell({ children }: AppShellProps) {
 
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
                 <div className="font-semibold text-amber-900 mb-1">
-                  Privacy, Verification &amp; Pickup Safety
+                  Independent Vetting &amp; User Safety (Read Before Travelling)
                 </div>
                 <ul className="text-xs space-y-1 text-amber-950/90 list-disc pl-4">
                   <li>
-                    Driver registration plates, mobile numbers &amp; exact pickup points stay
-                    hidden publicly and only unlock after booking confirmation.
+                    LiftShare SA is an introduction noticeboard only — we do{' '}
+                    <strong>not</strong> inspect cars or verify driver&apos;s licences,
+                    IDs, or insurance. You decide who to trust at your own risk.
                   </li>
                   <li>
-                    Check driver vehicle make, colour &amp; plate before getting in, and meet
-                    at well-lit public spots.
+                    Registration plates, mobile numbers &amp; exact pickup points stay
+                    hidden publicly until a booking is confirmed.
                   </li>
                   <li>
-                    Add an Emergency Contact in your Profile to 1-tap send live trip details
-                    via <strong>Share My Trip</strong> on WhatsApp.
+                    Check the driver&apos;s licence card &amp; vehicle licence disc in
+                    person before boarding, meet at busy public landmarks, and report any
+                    serious conduct via the <strong>Report</strong> button for admin
+                    removal &amp; banning.
                   </li>
                 </ul>
               </div>
 
               <div className="p-3 rounded-xl bg-zinc-50 border border-zinc-200">
                 <div className="font-semibold text-zinc-900 mb-1">
-                  POPIA &amp; Operator Disclosures
+                  POPIA &amp; Terms Disclosures
                 </div>
                 <p className="text-xs leading-relaxed text-zinc-600">
                   Operated as a subsidiary of{' '}
-                  <strong>ClubRugbyTickets (Pty) Ltd</strong> and protected under South
-                  Africa&apos;s POPIA — view our{' '}
+                  <strong>ClubRugbyTickets (Pty) Ltd</strong> under South Africa&apos;s
+                  POPIA &amp; CPA — view our{' '}
+                  <Link
+                    href="/terms"
+                    onClick={() => setShowSafetyModal(false)}
+                    className="text-brand-700 font-semibold underline"
+                  >
+                    Terms &amp; Own-Risk Disclaimer
+                  </Link>{' '}
+                  and{' '}
                   <Link
                     href="/privacy"
                     onClick={() => setShowSafetyModal(false)}
                     className="text-brand-700 font-semibold underline"
                   >
-                    POPIA &amp; NLTA Legal Notice
+                    POPIA Privacy Notice
                   </Link>
                   .
                 </p>

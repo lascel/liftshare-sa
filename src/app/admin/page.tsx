@@ -41,6 +41,7 @@ interface AdminOverview {
     totalDriversCount: number;
     pendingPopiaCount?: number;
     openReportsCount?: number;
+    seriousOpenReportsCount?: number;
   };
   analytics?: AdminAnalytics;
   pendingPayments?: Payment[];
@@ -151,7 +152,7 @@ export default function AdminPage() {
 
   async function handleUserAction(
     id: string,
-    action: 'grant_monthly' | 'grant_weekly' | 'grant_trial' | 'expire' | 'toggle_verified'
+    action: 'grant_monthly' | 'grant_weekly' | 'grant_trial' | 'expire'
   ) {
     setBusyId(`${id}-${action}`);
     setError(null);
@@ -277,6 +278,64 @@ export default function AdminPage() {
     }
   }
 
+  async function handleRemoveAndBanFromReport(reportId: string, userName: string) {
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(
+        `Permanently remove ${userName}, delete all their trips, and ban their mobile number and vehicle plate from re-registering? This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    setBusyId(`rep-ban-${reportId}`);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/reports/${reportId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'remove_and_ban' }),
+      });
+      if (!res.ok) {
+        const j = (await res.json()) as { error?: string };
+        setError(j.error ?? 'Failed to remove and ban reported user.');
+        return;
+      }
+      await loadOverview();
+      window.dispatchEvent(new Event('liftshare:session-updated'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleRemoveAndBanUser(userId: string, userName: string) {
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(
+        `Permanently remove ${userName}, delete all their trips, and ban their mobile number and vehicle plate from re-registering? This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    setBusyId(`${userId}-ban`);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/users/${userId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'remove_and_ban' }),
+      });
+      if (!res.ok) {
+        const j = (await res.json()) as { error?: string };
+        setError(j.error ?? 'Failed to remove and ban user.');
+        return;
+      }
+      await loadOverview();
+      window.dispatchEvent(new Event('liftshare:session-updated'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function handleReportAction(reportId: string, status: SafetyReportStatus) {
     setBusyId(`rep-${reportId}`);
     setError(null);
@@ -351,10 +410,10 @@ export default function AdminPage() {
       <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl border border-zinc-200 shadow-sm p-4">
         <div>
           <h1 className="text-lg font-bold text-zinc-900">
-            Admin · Passes & Verification
+            Admin · Passes, Safety Reports &amp; Moderation
           </h1>
           <p className="text-xs text-zinc-500">
-            Manage R80 Monthly & R30 7-Day driver memberships
+            Manage driver passes, safety reports, permanent bans, and POPIA removals
           </p>
         </div>
         <button
@@ -370,6 +429,28 @@ export default function AdminPage() {
       {error && (
         <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
           {error}
+        </div>
+      )}
+
+      {(openReports.length > 0 || (stats.seriousOpenReportsCount ?? 0) > 0) && (
+        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-300 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900">
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" />
+            <span>
+              Moderation Alert: {openReports.length} open safety report
+              {openReports.length === 1 ? '' : 's'}
+              {(stats.seriousOpenReportsCount ?? 0) > 0
+                ? ` (${stats.seriousOpenReportsCount} marked SERIOUS)`
+                : ''}
+              .
+            </span>
+          </div>
+          <a
+            href="#safety-reports"
+            className="px-3 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-semibold shrink-0"
+          >
+            Jump to Reports
+          </a>
         </div>
       )}
 
@@ -566,14 +647,19 @@ export default function AdminPage() {
       )}
 
       {/* Safety Reports Queue */}
-      <section className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-3">
+      <section
+        id="safety-reports"
+        className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-4 space-y-3"
+      >
         <div>
           <h2 className="font-bold text-sm text-zinc-900 flex items-center gap-1.5">
             <AlertTriangle className="w-4 h-4 text-rose-700" />
             Safety &amp; Conduct Reports ({openReports.length} open)
           </h2>
           <p className="text-[11px] text-zinc-500 mt-0.5">
-            Review reports filed by riders or drivers and take action if needed.
+            Review reports filed by riders or drivers. Remove &amp; Ban deletes the
+            account &amp; active trips and blocks their mobile number and plate from
+            re-registering.
           </p>
         </div>
 
@@ -592,10 +678,22 @@ export default function AdminPage() {
               >
                 <div className="text-xs space-y-0.5">
                   <div className="font-bold text-zinc-900 flex items-center gap-1.5 flex-wrap">
+                    {rep.severity === 'serious' && (
+                      <span className="uppercase text-[10px] px-2 py-0.5 rounded bg-rose-700 text-white font-bold">
+                        SERIOUS
+                      </span>
+                    )}
                     <span className="uppercase text-[10px] px-2 py-0.5 rounded bg-white border border-zinc-200">
-                      {rep.category.replace('_', ' ')}
+                      {rep.category.replace(/_/g, ' ')}
                     </span>
                     <span>Reported: {rep.reportedUserName}</span>
+                    {typeof rep.reportedUserReportCount === 'number' &&
+                      rep.reportedUserReportCount > 0 && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-semibold">
+                          {rep.reportedUserReportCount} report
+                          {rep.reportedUserReportCount === 1 ? '' : 's'}
+                        </span>
+                      )}
                     <span className="font-normal text-zinc-500">
                       (by {rep.reporterName})
                     </span>
@@ -610,14 +708,27 @@ export default function AdminPage() {
                 {rep.status === 'open' || rep.status === 'reviewed' ? (
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     {rep.reportedUserId && (
-                      <button
-                        type="button"
-                        disabled={busyId !== null}
-                        onClick={() => handleUserAction(rep.reportedUserId!, 'expire')}
-                        className="px-2.5 py-1.5 rounded-lg border border-rose-300 bg-white text-rose-700 hover:bg-rose-50 text-xs font-semibold"
-                      >
-                        Suspend Pass
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={busyId !== null}
+                          onClick={() =>
+                            handleRemoveAndBanFromReport(rep.id, rep.reportedUserName)
+                          }
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          Remove &amp; Ban
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId !== null}
+                          onClick={() => handleUserAction(rep.reportedUserId!, 'expire')}
+                          className="px-2.5 py-1.5 rounded-lg border border-rose-300 bg-white text-rose-700 hover:bg-rose-50 text-xs font-semibold"
+                        >
+                          Suspend Pass
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
@@ -806,9 +917,6 @@ export default function AdminPage() {
                 <div>
                   <div className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
                     <span>{u.name}</span>
-                    {u.idVerified && u.licenseVerified && (
-                      <ShieldCheck className="w-3.5 h-3.5 text-brand-600" />
-                    )}
                   </div>
                   <div className="text-[11px] text-zinc-500">
                     {u.isDriver
@@ -871,10 +979,11 @@ export default function AdminPage() {
                 <button
                   type="button"
                   disabled={busyId !== null}
-                  onClick={() => handleUserAction(u.id, 'toggle_verified')}
-                  className="px-2.5 py-1 rounded-lg border border-zinc-300 bg-white text-zinc-700 text-[11px] font-semibold hover:bg-zinc-100 shrink-0"
+                  onClick={() => handleRemoveAndBanUser(u.id, u.name)}
+                  className="px-2.5 py-1 rounded-lg bg-rose-800 text-white text-[11px] font-semibold hover:bg-rose-900 inline-flex items-center gap-1 shrink-0"
                 >
-                  {u.idVerified && u.licenseVerified ? 'Unverify' : 'Verify ID'}
+                  <AlertTriangle className="w-3 h-3" />
+                  Remove &amp; Ban
                 </button>
                 <button
                   type="button"

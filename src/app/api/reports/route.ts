@@ -1,17 +1,18 @@
 import { NextResponse } from 'next/server';
 import { createSafetyReport, getUserById } from '@/lib/db';
 import { getOptionalCurrentUser } from '@/lib/session';
-import type { SafetyReportCategory } from '@/lib/types';
+import type { SafetyReportCategory, SafetyReportSeverity } from '@/lib/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const VALID_CATEGORIES = new Set<SafetyReportCategory>([
   'unsafe_driving',
-  'no_show',
-  'pricing_dispute',
+  'under_the_influence',
   'harassment',
   'fake_listing',
+  'pricing_dispute',
+  'no_show',
   'other',
 ]);
 
@@ -41,11 +42,20 @@ export async function POST(request: Request) {
       VALID_CATEGORIES.has(body.category as SafetyReportCategory)
         ? (body.category as SafetyReportCategory)
         : null;
+    const severity: SafetyReportSeverity =
+      body.severity === 'serious' ? 'serious' : 'standard';
     const details = typeof body.details === 'string' ? body.details.trim() : '';
 
     if (!reportedUserId || !category) {
       return NextResponse.json(
         { error: 'Reported user and safety category are required.' },
+        { status: 400 }
+      );
+    }
+
+    if (details.length < 5) {
+      return NextResponse.json(
+        { error: 'Please provide at least a short description of what happened.' },
         { status: 400 }
       );
     }
@@ -71,7 +81,8 @@ export async function POST(request: Request) {
       tripId,
       requestId,
       category,
-      details: details || 'Submitted from LiftShare SA app',
+      severity,
+      details,
     });
 
     return NextResponse.json({ report }, { status: 201 });

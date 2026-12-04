@@ -26,6 +26,7 @@ import type {
   Review,
   RideRequestWithDetails,
   SafetyReportCategory,
+  SafetyReportSeverity,
   User,
 } from '@/lib/types';
 
@@ -57,6 +58,8 @@ export default function ChatThreadPage() {
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportCategory, setReportCategory] =
     useState<SafetyReportCategory>('unsafe_driving');
+  const [reportSeverity, setReportSeverity] =
+    useState<SafetyReportSeverity>('serious');
   const [reportDetails, setReportDetails] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
   const [reportSuccess, setReportSuccess] = useState<string | null>(null);
@@ -273,6 +276,7 @@ export default function ChatThreadPage() {
           tripId: reqDetails.tripId,
           requestId: reqDetails.id,
           category: reportCategory,
+          severity: reportSeverity,
           details: reportDetails,
         }),
       });
@@ -413,7 +417,7 @@ export default function ChatThreadPage() {
         </div>
 
         {reqDetails.status === 'confirmed' && (
-          <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-brand-900 space-y-0.5">
+          <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-brand-900 space-y-1">
             <div className="font-bold">Confirmed Pickup &amp; Contact Details</div>
             <div>Pickup: {trip.pickupPoint}</div>
             {trip.driver.vehiclePlate && (
@@ -422,6 +426,11 @@ export default function ChatThreadPage() {
                 {trip.driver.vehicleModel ?? ''} · Plate {trip.driver.vehiclePlate}
               </div>
             )}
+            <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+              <strong>Pre-Ride Self-Check:</strong> LiftShare SA does not vet drivers or
+              vehicles. Inspect the driver&apos;s licence, licence disc, and plate in
+              person before boarding. Report concerns immediately via the Report button.
+            </div>
             {isDriver && reqDetails.passenger.phone && (
               <div>Passenger mobile: {reqDetails.passenger.phone}</div>
             )}
@@ -689,17 +698,46 @@ export default function ChatThreadPage() {
               </label>
               <select
                 value={reportCategory}
+                onChange={(e) => {
+                  const next = e.target.value as SafetyReportCategory;
+                  setReportCategory(next);
+                  if (
+                    next === 'unsafe_driving' ||
+                    next === 'under_the_influence' ||
+                    next === 'harassment'
+                  ) {
+                    setReportSeverity('serious');
+                  }
+                }}
+                className="w-full h-9 px-3 rounded-xl border border-zinc-200 bg-zinc-50 text-xs"
+              >
+                <option value="unsafe_driving">Unsafe / Reckless Driving</option>
+                <option value="under_the_influence">
+                  Suspected Alcohol / Drug Impairment
+                </option>
+                <option value="harassment">Harassment, Threats, or Misconduct</option>
+                <option value="no_show">No-Show / Late Cancellation</option>
+                <option value="pricing_dispute">Pricing / Commercial Taxi Dispute</option>
+                <option value="fake_listing">Fake Listing</option>
+                <option value="other">Other Safety Issue</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                Severity Level
+              </label>
+              <select
+                value={reportSeverity}
                 onChange={(e) =>
-                  setReportCategory(e.target.value as SafetyReportCategory)
+                  setReportSeverity(e.target.value as SafetyReportSeverity)
                 }
                 className="w-full h-9 px-3 rounded-xl border border-zinc-200 bg-zinc-50 text-xs"
               >
-                <option value="unsafe_driving">Unsafe Driving</option>
-                <option value="no_show">No-Show / Late Cancellation</option>
-                <option value="pricing_dispute">Pricing / Commercial Taxi Dispute</option>
-                <option value="harassment">Harassment or Misconduct</option>
-                <option value="fake_listing">Fake Listing</option>
-                <option value="other">Other Safety Issue</option>
+                <option value="standard">Standard Issue (Admin Review)</option>
+                <option value="serious">
+                  Serious Safety Issue (Urgent Review / Permanent Removal)
+                </option>
               </select>
             </div>
 
@@ -710,6 +748,7 @@ export default function ChatThreadPage() {
               <textarea
                 rows={3}
                 required
+                minLength={5}
                 value={reportDetails}
                 onChange={(e) => setReportDetails(e.target.value)}
                 placeholder="Describe what happened..."

@@ -252,7 +252,7 @@ export function formatTripFacebookPost(
   const isPublicLink =
     /^https?:\/\//i.test(link) && !/localhost|127\.0\.0\.1/i.test(link);
 
-  const firstName = trip.driver.name.split(' ')[0] || 'Verified driver';
+  const firstName = trip.driver.name.split(' ')[0] || 'Local driver';
   const dateLabel = formatTripDate(trip.tripDate);
   const returnPart =
     trip.isReturn && trip.returnTime ? ` (Return ${trip.returnTime})` : '';
@@ -280,7 +280,7 @@ export function formatTripFacebookPost(
   const message = [
     header,
     `Date: ${dateLabel} (${trip.tripDate}) · Depart ${trip.departureTime}${returnPart}`,
-    `Driver: ${firstName} (${trip.driver.idVerified ? 'ID Verified' : 'Community Member'})`,
+    `Driver: ${firstName} (Community Member)`,
     `${seatLine} · ${priceLine}`,
     pickupLine,
     `Request a seat & chat in-app: ${link}`,

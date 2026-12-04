@@ -5,6 +5,7 @@ import {
   adminUpdateDriverPass,
   executePopiaUserErasure,
   listFacebookPostIdsForUser,
+  removeAndBanUserFromReport,
 } from '@/lib/db';
 import { deleteFacebookPostsAsync } from '@/lib/facebook';
 
@@ -16,7 +17,7 @@ const ALLOWED_ACTIONS = new Set([
   'grant_weekly',
   'grant_trial',
   'expire',
-  'toggle_verified',
+  'remove_and_ban',
 ]);
 
 export async function PATCH(
@@ -29,16 +30,36 @@ export async function PATCH(
     }
 
     const { id } = await context.params;
-    const body = (await request.json()) as { action?: unknown };
+    const body = (await request.json()) as { action?: unknown; reason?: unknown };
     const action = typeof body.action === 'string' ? body.action : '';
 
     if (!ALLOWED_ACTIONS.has(action)) {
       return NextResponse.json({ error: 'Invalid admin user action' }, { status: 400 });
     }
 
+    if (action === 'remove_and_ban') {
+      const reason =
+        typeof body.reason === 'string' && body.reason.trim()
+          ? body.reason.trim()
+          : 'Removed and banned by administrator';
+      const removal = await removeAndBanUserFromReport({
+        userId: id,
+        reason,
+        processedBy: getAdminUsername(),
+      });
+      if (!removal) {
+        return NextResponse.json({ error: 'User not found' }, { status: 404 });
+      }
+      deleteFacebookPostsAsync(removal.fbPostIds);
+      return NextResponse.json({
+        removedAndBanned: true,
+        auditSummary: removal.auditSummary,
+      });
+    }
+
     const user = await adminUpdateDriverPass(
       id,
-      action as 'grant_monthly' | 'grant_weekly' | 'grant_trial' | 'expire' | 'toggle_verified'
+      action as 'grant_monthly' | 'grant_weekly' | 'grant_trial' | 'expire'
     );
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });

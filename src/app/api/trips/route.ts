@@ -5,6 +5,7 @@ import {
   createTrip,
   getUserById,
   grantDriverTrialIfEligible,
+  isIdentifierBanned,
   listConfirmedTripIdsForPassenger,
   listTrips,
   updateInlineDriverVehicle,
@@ -184,6 +185,30 @@ export async function POST(request: Request) {
       typeof body.vehiclePlate === 'string'
         ? body.vehiclePlate.trim().toUpperCase()
         : '';
+
+    const banCheck = await isIdentifierBanned(
+      currentUser.phone,
+      vehiclePlate || currentUser.vehiclePlate
+    );
+    if (banCheck.banned) {
+      return NextResponse.json(
+        {
+          error:
+            'Your account or vehicle registration has been restricted from posting trips following a safety review.',
+        },
+        { status: 403 }
+      );
+    }
+
+    if (body.termsAccepted !== true) {
+      return NextResponse.json(
+        {
+          error:
+            'Please confirm the Terms of Use, Own-Risk Disclaimer & NLTA Section 69 Cost-Sharing Declaration.',
+        },
+        { status: 400 }
+      );
+    }
 
     if (vehicleMake && vehicleModel && vehiclePlate) {
       await updateInlineDriverVehicle(

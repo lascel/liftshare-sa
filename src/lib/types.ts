@@ -64,6 +64,7 @@ export interface User {
   driverPassUntil: string | null;
   trialUsed: boolean;
   popiaConsentAt: string | null;
+  termsAcceptedAt: string | null;
   deletionRequestedAt: string | null;
   deletionReason: string | null;
   emergencyContactName: string | null;
@@ -73,12 +74,14 @@ export interface User {
 
 export type SafetyReportCategory =
   | 'unsafe_driving'
-  | 'no_show'
-  | 'pricing_dispute'
+  | 'under_the_influence'
   | 'harassment'
   | 'fake_listing'
+  | 'pricing_dispute'
+  | 'no_show'
   | 'other';
 
+export type SafetyReportSeverity = 'standard' | 'serious';
 export type SafetyReportStatus = 'open' | 'reviewed' | 'resolved' | 'dismissed';
 
 export interface SafetyReport {
@@ -90,11 +93,13 @@ export interface SafetyReport {
   tripId: string | null;
   requestId: string | null;
   category: SafetyReportCategory;
+  severity: SafetyReportSeverity;
   details: string;
   status: SafetyReportStatus;
   adminNote: string;
   createdAt: string;
   resolvedAt: string | null;
+  reportedUserReportCount?: number;
 }
 
 export interface Review {
@@ -149,6 +154,7 @@ export interface TripWithDriver {
     vehicleModel: string | null;
     vehicleColor: string | null;
     vehiclePlate: string | null;
+    createdAt: string;
   };
 }
 

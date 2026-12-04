@@ -214,6 +214,7 @@ export function PostTripForm({ currentUser, activeTripsCount = 0 }: PostTripForm
           notes,
           recurringDates: scheduledDates,
           shareToFacebook,
+          termsAccepted: nltaAccepted,
           vehicleMake: needsVehicle ? vehicleMake : undefined,
           vehicleModel: needsVehicle ? vehicleModel : undefined,
           vehicleColor: needsVehicle ? vehicleColor : undefined,
@@ -773,22 +774,26 @@ export function PostTripForm({ currentUser, activeTripsCount = 0 }: PostTripForm
           </span>
         </label>
 
-        {/* NLTA Disclaimer */}
-        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-zinc-50 border border-zinc-200 cursor-pointer">
+        {/* NLTA & CPA Section 49 Declaration */}
+        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50/70 border border-amber-200 cursor-pointer">
           <input
             type="checkbox"
             checked={nltaAccepted}
             onChange={(e) => setNltaAccepted(e.target.checked)}
-            className="mt-0.5 rounded border-zinc-300 text-brand-700 focus:ring-brand-600"
+            className="mt-0.5 rounded border-amber-400 text-brand-700 focus:ring-brand-600"
           />
-          <span className="text-xs text-zinc-600 leading-relaxed">
-            <strong className="text-zinc-800 inline-flex items-center gap-1">
-              <ShieldAlert className="w-3.5 h-3.5 text-brand-700" />
-              NLTA Section 69 Cost-Sharing Declaration:
+          <span className="text-xs text-zinc-700 leading-relaxed">
+            <strong className="text-zinc-900 inline-flex items-center gap-1">
+              <ShieldAlert className="w-3.5 h-3.5 text-amber-800" />
+              Cost-Sharing &amp; Own-Risk Declaration (NLTA s69 &amp; CPA s49):
             </strong>{' '}
-            I confirm I am already undertaking this private journey as a bona fide lift-club
-            driver and only recovering shared fuel, toll, and running costs without profit
-            (not operating an unlicensed commercial taxi or shuttle service).
+            I confirm I am already undertaking this private trip as a bona fide lift-club
+            driver recovering shared fuel/running costs without profit, and I accept the{' '}
+            <Link href="/terms" className="text-brand-700 font-semibold underline">
+              Terms of Use &amp; Platform Disclaimer
+            </Link>{' '}
+            (LiftShare SA is an introduction noticeboard only and does not verify,
+            insure, or operate any trip).
           </span>
         </label>
 

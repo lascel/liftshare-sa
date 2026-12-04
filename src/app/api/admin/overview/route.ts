@@ -45,6 +45,9 @@ export async function GET() {
     const activeDriversCount = users.filter((u) => u.passInfo.isActive).length;
     const pendingPopiaCount = popiaRequests.filter((r) => r.status === 'pending').length;
     const openReportsCount = safetyReports.filter((r) => r.status === 'open').length;
+    const seriousOpenReportsCount = safetyReports.filter(
+      (r) => r.status === 'open' && r.severity === 'serious'
+    ).length;
     const analytics = buildAdminAnalytics(rawUsers, allPayments, activeDriversCount);
 
     return NextResponse.json({
@@ -57,6 +60,7 @@ export async function GET() {
         totalDriversCount: analytics.summary.totalDrivers,
         pendingPopiaCount,
         openReportsCount,
+        seriousOpenReportsCount,
       },
       analytics,
       pendingPayments,

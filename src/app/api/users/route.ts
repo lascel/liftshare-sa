@@ -12,6 +12,7 @@ import {
   getAdminContactEmail,
   getUserAuthByPhone,
   hasUsedDriverTrialBefore,
+  isIdentifierBanned,
   setUserPasswordHash,
   updateUserProfile,
 } from '@/lib/db';
@@ -69,6 +70,20 @@ export async function POST(request: Request) {
         );
       }
 
+      const banCheck = await isIdentifierBanned(
+        authRecord.user.phone,
+        authRecord.user.vehiclePlate
+      );
+      if (banCheck.banned) {
+        return NextResponse.json(
+          {
+            error:
+              'This account has been permanently restricted from LiftShare SA following a safety review.',
+          },
+          { status: 403 }
+        );
+      }
+
       if (!authRecord.passwordHash) {
         if (!confirmName) {
           return NextResponse.json(
@@ -116,6 +131,7 @@ export async function POST(request: Request) {
     const bio = typeof body.bio === 'string' ? body.bio.trim() : '';
     const isDriver = Boolean(body.isDriver);
     const popiaConsent = Boolean(body.popiaConsent);
+    const termsAccepted = Boolean(body.termsAccepted);
     const registrationPlan =
       body.registrationPlan === 'monthly_100' || body.registrationPlan === 'weekly_30'
         ? body.registrationPlan
@@ -157,6 +173,27 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: 'POPIA consent is required to register an account.' },
         { status: 400 }
+      );
+    }
+
+    if (!termsAccepted) {
+      return NextResponse.json(
+        {
+          error:
+            'Please accept the Terms of Use & Own-Risk Disclaimer before creating an account.',
+        },
+        { status: 400 }
+      );
+    }
+
+    const banCheck = await isIdentifierBanned(phone, isDriver ? vehiclePlate : null);
+    if (banCheck.banned) {
+      return NextResponse.json(
+        {
+          error:
+            'This mobile number or vehicle registration has been permanently restricted from LiftShare SA following a safety review.',
+        },
+        { status: 403 }
       );
     }
 
@@ -218,6 +255,7 @@ export async function POST(request: Request) {
       emergencyContactName,
       emergencyContactPhone,
       popiaConsentAt: new Date().toISOString(),
+      termsAcceptedAt: new Date().toISOString(),
     });
 
     const res = NextResponse.json({ currentUser: created }, { status: 201 });
@@ -300,6 +338,17 @@ export async function PATCH(request: Request) {
       body.isDriver !== undefined
         ? Boolean(body.isDriver) || hasVehicle
         : currentUser.isDriver || hasVehicle;
+
+    const banPatch = await isIdentifierBanned(phone, vehiclePlate);
+    if (banPatch.banned) {
+      return NextResponse.json(
+        {
+          error:
+            'This mobile number or vehicle registration has been permanently restricted from LiftShare SA.',
+        },
+        { status: 403 }
+      );
+    }
 
     const dupUpdate = await findDuplicateUserByPhoneOrPlate(
       phone,
