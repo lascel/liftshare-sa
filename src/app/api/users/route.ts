@@ -234,7 +234,7 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             error:
-              'This mobile number or vehicle has already used its one-time 7-day free driver trial. Please select the R80 Monthly Pass or R30 7-Day Pass to continue.',
+              'This mobile number or vehicle has already used its one-time 30-day free driver trial. Please select the R80 Monthly Pass or R30 7-Day Pass to continue.',
           },
           { status: 409 }
         );

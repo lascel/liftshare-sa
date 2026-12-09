@@ -966,7 +966,7 @@ export default function AdminPage() {
                   onClick={() => handleUserAction(u.id, 'grant_trial')}
                   className="px-2.5 py-1 rounded-lg border border-zinc-300 bg-white text-zinc-700 text-[11px] font-semibold hover:bg-zinc-100 shrink-0"
                 >
-                  7d Trial
+                  30d Trial
                 </button>
                 <button
                   type="button"

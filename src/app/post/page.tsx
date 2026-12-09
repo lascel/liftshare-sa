@@ -22,8 +22,8 @@ export default async function PostTripPage() {
         </h1>
         <p className="text-xs text-zinc-600 leading-relaxed">
           Sign in or register your name, mobile number, and vehicle details to unlock your{' '}
-          <strong>7-Day Free Driver Trial</strong> (up to 3 active lifts) or choose R80/month
-          / R30/7-day unlimited posting across South Africa.
+          <strong>30-Day Free Driver Trial</strong> (unlimited lifts) or choose R80/month
+          / R30/7-day passes across South Africa.
         </p>
         <Link
           href="/profile?register=driver#register-driver"

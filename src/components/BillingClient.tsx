@@ -13,7 +13,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { TRIAL_MAX_ACTIVE_TRIPS, type DriverPlanConfig } from '@/lib/passInfo';
+import type { DriverPlanConfig } from '@/lib/passInfo';
 import type { DriverPassInfo, Payment, User } from '@/lib/types';
 
 export interface BillingPayload {
@@ -244,7 +244,6 @@ export function BillingClient({ initialData }: BillingClientProps) {
   }
 
   const { currentUser, passInfo, plans, payments, payfast } = data;
-  const activeTripsCount = data.activeTripsCount ?? 0;
   const expiryLabel = passInfo?.expiresAt
     ? new Date(passInfo.expiresAt).toLocaleDateString('en-ZA', {
         day: 'numeric',
@@ -300,7 +299,7 @@ export function BillingClient({ initialData }: BillingClientProps) {
               Driver Pass Expired — Switched to Passenger Status
             </div>
             <p className="leading-relaxed">
-              Your 7-day free trial or subscription has ended, so your account
+              Your 30-day free trial or subscription has ended, so your account
               was automatically switched to <strong>Passenger</strong>. Choose{' '}
               <strong>R80 Monthly Unlimited (30 days)</strong> or{' '}
               <strong>R30 7-Day Pass</strong> below — your status will
@@ -329,8 +328,8 @@ export function BillingClient({ initialData }: BillingClientProps) {
           </strong>
           <p className="leading-relaxed">
             Passengers never pay a platform fee. Drivers receive a{' '}
-            <strong>7-Day Free Trial (up to {TRIAL_MAX_ACTIVE_TRIPS} active lifts)</strong>{' '}
-            or unlock <strong>Unlimited Trip Posting</strong> with the R30 7-Day or R80
+            <strong>30-Day Free Trial (unlimited active lifts)</strong>{' '}
+            or continue with <strong>Unlimited Trip Posting</strong> via the R30 7-Day or R80
             Monthly Pass. In line with <strong>NLTA Section 69</strong>, LiftShare SA is
             a non-profit introduction platform only — driver passes cover listing access and
             do not verify, endorse, or insure drivers or vehicles.
@@ -345,8 +344,8 @@ export function BillingClient({ initialData }: BillingClientProps) {
             Sign In or Register Your Driver Account
           </div>
           <p className="text-xs text-amber-900 leading-relaxed">
-            Sign in or create your LiftShare SA driver profile to activate your 7-Day Free
-            Trial (up to {TRIAL_MAX_ACTIVE_TRIPS} lifts) or purchase a R80 Monthly / R30
+            Sign in or create your LiftShare SA driver profile to activate your 30-Day Free
+            Trial (unlimited lifts) or purchase a R80 Monthly / R30
             7-Day Unlimited Pass.
           </p>
           <Link
@@ -389,11 +388,11 @@ export function BillingClient({ initialData }: BillingClientProps) {
           <p className="text-xs text-zinc-600">
             {passInfo.isActive && expiryLabel
               ? passInfo.status === 'trial'
-                ? `Trial active until ${expiryLabel}. Used ${activeTripsCount} of ${TRIAL_MAX_ACTIVE_TRIPS} active trial lifts — upgrade below for unlimited trips.`
+                ? `Trial active until ${expiryLabel}. You can post unlimited lifts across South Africa during your 30-day free trial.`
                 : `Active until ${expiryLabel}. You can post unlimited lifts across South Africa.`
               : passInfo.status === 'none'
-                ? `Register your car on your Profile or Post a Ride to unlock your 7-Day Free Trial (up to ${TRIAL_MAX_ACTIVE_TRIPS} lifts), or choose an unlimited pass below.`
-                : 'Your 7-day free trial or subscription has expired and your account switched to Passenger. Pay below to automatically restore Driver status.'}
+                ? 'Register your car on your Profile or Post a Ride to unlock your 30-Day Free Trial (unlimited lifts), or choose a pass below.'
+                : 'Your 30-day free trial or subscription has expired and your account switched to Passenger. Pay below to automatically restore Driver status.'}
           </p>
         </section>
       )}

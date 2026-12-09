@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getDriverPassInfo, TRIAL_MAX_ACTIVE_TRIPS } from '@/lib/passInfo';
+import { getDriverPassInfo } from '@/lib/passInfo';
 import {
-  countActiveTripsForDriver,
   createTrip,
   getUserById,
   grantDriverTrialIfEligible,
@@ -238,19 +237,6 @@ export async function POST(request: Request) {
         },
         { status: 402 }
       );
-    }
-
-    if (freshDriver.driverPlan === 'trial') {
-      const activeCount = await countActiveTripsForDriver(freshDriver.id);
-      if (activeCount + targetDates.length > TRIAL_MAX_ACTIVE_TRIPS) {
-        return NextResponse.json(
-          {
-            error: `Your 7-day free trial includes up to ${TRIAL_MAX_ACTIVE_TRIPS} active lifts (you currently have ${activeCount}). Upgrade to the R80 Monthly Unlimited or R30 7-Day Pass for unlimited trip posting.`,
-            code: 'PASS_REQUIRED',
-          },
-          { status: 402 }
-        );
-      }
     }
 
     const originFallback = getTownCoords(origin);

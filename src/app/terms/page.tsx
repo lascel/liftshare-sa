@@ -117,7 +117,7 @@ export default function TermsOfUsePage() {
               LiftShare SA is strictly prohibited.
             </p>
             <p>
-              Driver membership passes (7-Day Free Trial, R30 7-Day Pass, R80 30-Day Pass)
+              Driver membership passes (30-Day Free Trial, R30 7-Day Pass, R80 30-Day Pass)
               pay solely for software listing capacity on this noticeboard. Drivers should
               verify with their own motor insurer that casual peer fuel-sharing is covered
               under their policy.

@@ -18,7 +18,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { PushNotificationToggle } from '@/components/PushNotificationToggle';
-import { getDriverPassInfo, TRIAL_MAX_ACTIVE_TRIPS } from '@/lib/passInfo';
+import { getDriverPassInfo } from '@/lib/passInfo';
 import type { User } from '@/lib/types';
 
 interface ProfileClientProps {
@@ -513,12 +513,10 @@ export function ProfileClient({
                     <div className="font-bold text-zinc-900">{passInfo.planLabel}</div>
                     <div className="text-[11px] text-zinc-500">
                       {passInfo.isActive
-                        ? passInfo.status === 'trial'
-                          ? `${passInfo.daysLeft} day(s) remaining · Up to ${TRIAL_MAX_ACTIVE_TRIPS} active trial lifts`
-                          : `${passInfo.daysLeft} day(s) remaining · Unlimited lifts`
+                        ? `${passInfo.daysLeft} day(s) remaining · Unlimited lifts`
                         : passInfo.status === 'expired'
                           ? 'Switched to Passenger — pay R80/mo or R30/7-day to restore Driver status'
-                          : 'Passengers ride free · Add a car for 7-day free trial (up to 3 lifts)'}
+                          : 'Passengers ride free · Add a car for 30-day free trial (unlimited lifts)'}
                     </div>
                   </div>
                   <Link
@@ -727,8 +725,8 @@ export function ProfileClient({
                   [
                     {
                       id: 'trial',
-                      title: 'R0 / 7-Day Free Trial',
-                      sub: `Up to ${TRIAL_MAX_ACTIVE_TRIPS} active lifts`,
+                      title: 'R0 / 30-Day Free Trial',
+                      sub: 'Unlimited lifts · 30 days',
                     },
                     {
                       id: 'monthly_100',

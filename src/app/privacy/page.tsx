@@ -128,7 +128,7 @@ export default function PrivacyNoticePage() {
                 scheduled private journey is prohibited.
               </li>
               <li>
-                <strong>Membership vs. Platform Role:</strong> Driver passes (7-Day Free
+                <strong>Membership vs. Platform Role:</strong> Driver passes (30-Day Free
                 Trial, R30 7-Day Pass, R80 30-Day Pass) pay strictly for noticeboard
                 listing access and never confer commercial operating licences, insurance,
                 or verification/endorsement by LiftShare SA. LiftShare SA does not verify

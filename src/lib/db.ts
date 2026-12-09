@@ -403,7 +403,7 @@ async function seedIfEmpty(client: PoolClient): Promise<void> {
       'user-zanele',
       'Zanele Khumalo',
       '071 605 4492',
-      'Montagu resident working part-time in Robertson.',
+      'Montagu resident working part-time in Robertson. Verified phone & SA ID.',
       0,
       1,
       0,
@@ -1722,7 +1722,7 @@ export async function createRideRequest(input: {
     input.trip.pricingMode === 'fixed'
       ? input.tripOption === 'return'
         ? input.trip.priceReturn ??
-          (input.trip.priceOneWay ? input.trip.priceOneWay * 2 : null)
+        (input.trip.priceOneWay ? input.trip.priceOneWay * 2 : null)
         : input.trip.priceOneWay
       : null;
 
@@ -2050,23 +2050,23 @@ export async function listPayments(userId?: string): Promise<Payment[]> {
   const pool = await ensureDbInitialized();
   const res = userId
     ? await pool.query<RawPaymentJoinRow>(
-        `
+      `
       SELECT p.*, u.name AS user_name
       FROM payments p
       LEFT JOIN users u ON u.id = p.user_id
       WHERE p.user_id = $1
       ORDER BY p.created_at DESC
     `,
-        [userId]
-      )
+      [userId]
+    )
     : await pool.query<RawPaymentJoinRow>(
-        `
+      `
       SELECT p.*, u.name AS user_name
       FROM payments p
       LEFT JOIN users u ON u.id = p.user_id
       ORDER BY p.created_at DESC
     `
-      );
+    );
   return res.rows.map(mapPaymentRow);
 }
 
@@ -2678,9 +2678,9 @@ export async function deletePushSubscriptionByEndpoint(
   const pool = await ensureDbInitialized();
   const res = userId
     ? await pool.query(
-        'DELETE FROM push_subscriptions WHERE endpoint = $1 AND user_id = $2',
-        [endpoint, userId]
-      )
+      'DELETE FROM push_subscriptions WHERE endpoint = $1 AND user_id = $2',
+      [endpoint, userId]
+    )
     : await pool.query('DELETE FROM push_subscriptions WHERE endpoint = $1', [endpoint]);
   return (res.rowCount ?? 0) > 0;
 }

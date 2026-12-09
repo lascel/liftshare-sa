@@ -22,7 +22,7 @@ import {
   getLandmarksForTown,
   getTownCoords,
 } from '@/lib/location';
-import { getDriverPassInfo, TRIAL_MAX_ACTIVE_TRIPS } from '@/lib/passInfo';
+import { getDriverPassInfo } from '@/lib/passInfo';
 import {
   getCorridorGuideline,
   getRelativeIsoDate,
@@ -70,7 +70,7 @@ function buildRecurringDates(
   return dates;
 }
 
-export function PostTripForm({ currentUser, activeTripsCount = 0 }: PostTripFormProps) {
+export function PostTripForm({ currentUser }: PostTripFormProps) {
   const router = useRouter();
 
   const [origin, setOrigin] = useState('Montagu');
@@ -265,7 +265,7 @@ export function PostTripForm({ currentUser, activeTripsCount = 0 }: PostTripForm
               Driver Pass Required to Publish Lifts
             </div>
             <p className="text-xs text-amber-900">
-              Your 7-day free driver pass or previous pass has expired, so your status changed to Passenger. Choose the{' '}
+              Your 30-day free driver pass or previous pass has expired, so your status changed to Passenger. Choose the{' '}
               <strong>R80 Monthly Unlimited Pass (30 days)</strong> or{' '}
               <strong>R30 7-Day Pass</strong> to restore Driver status immediately on payment.
             </p>
@@ -281,19 +281,16 @@ export function PostTripForm({ currentUser, activeTripsCount = 0 }: PostTripForm
           <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-brand-50 border border-brand-200 text-xs">
             <span className="text-brand-900 font-medium">
               <strong>{passInfo.planLabel}</strong> · {passInfo.daysLeft} day
-              {passInfo.daysLeft === 1 ? '' : 's'} left
-              {passInfo.status === 'trial'
-                ? ` · ${activeTripsCount} / ${TRIAL_MAX_ACTIVE_TRIPS} active trial lifts used`
-                : ' · Unlimited lifts'}
+              {passInfo.daysLeft === 1 ? '' : 's'} left · Unlimited lifts
             </span>
             <Link href="/billing" className="font-semibold text-brand-700 hover:underline">
-              {passInfo.status === 'trial' ? 'Upgrade for Unlimited' : 'Manage Pass'}
+              Manage Pass
             </Link>
           </div>
         ) : (
           <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-brand-900">
-            First-time drivers get a <strong>7-Day Free Trial</strong> (up to{' '}
-            {TRIAL_MAX_ACTIVE_TRIPS} active lifts) when adding their vehicle.
+            First-time drivers get a <strong>30-Day Free Trial</strong> (unlimited
+            lifts) when adding their vehicle.
           </div>
         )}
 
