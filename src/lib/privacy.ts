@@ -50,6 +50,8 @@ export function sanitizeUserSummaryForCounterpart(
     ...user,
     name: formatPublicDriverName(user.name),
     phone: '',
+    email: null,
+    googleLinked: false,
     vehiclePlate: null,
     emergencyContactName: null,
     emergencyContactPhone: null,

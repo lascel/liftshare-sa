@@ -21,18 +21,56 @@ import { PushNotificationToggle } from '@/components/PushNotificationToggle';
 import { getDriverPassInfo } from '@/lib/passInfo';
 import type { User } from '@/lib/types';
 
+interface PendingGoogleUser {
+  email: string;
+  name: string;
+}
+
 interface ProfileClientProps {
   initialUser: User | null;
   payfastSandbox: boolean;
+  initialGoogleOAuthEnabled?: boolean;
+  initialPendingGoogle?: PendingGoogleUser | null;
+}
+
+function GoogleLogo() {
+  return (
+    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#EA4335"
+        d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"
+      />
+      <path
+        fill="#34A853"
+        d="M3.6 7.5l3.2 2.3C7.7 7.6 9.7 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.6 2.5 12 2.5 8.3 2.5 5.2 4.6 3.6 7.5z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M12 21.5c2.6 0 4.7-.9 6.3-2.3l-2.9-2.4c-.8.6-1.9 1-3.4 1-2.6 0-4.8-1.7-5.6-4.1l-3.2 2.5c1.5 3.1 4.8 5.3 8.8 5.3z"
+      />
+      <path
+        fill="#4285F4"
+        d="M20.9 12.2c0-.6-.1-1.1-.2-1.6H12v3.9h5.4c-.3 1.4-1.1 2.4-2 3.1l2.9 2.4c1.7-1.6 2.6-4 2.6-7.8z"
+      />
+    </svg>
+  );
 }
 
 export function ProfileClient({
   initialUser,
   payfastSandbox: initialSandbox,
+  initialGoogleOAuthEnabled = false,
+  initialPendingGoogle = null,
 }: ProfileClientProps) {
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<User | null>(initialUser);
   const [payfastSandbox, setPayfastSandbox] = useState(initialSandbox);
+  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(
+    initialGoogleOAuthEnabled
+  );
+  const [pendingGoogle, setPendingGoogle] = useState<PendingGoogleUser | null>(
+    initialPendingGoogle
+  );
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,7 +95,7 @@ export function ProfileClient({
   );
 
   // Register New Account form
-  const [newName, setNewName] = useState('');
+  const [newName, setNewName] = useState(initialPendingGoogle?.name ?? '');
   const [newPhone, setNewPhone] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newBio, setNewBio] = useState('');
@@ -71,7 +109,7 @@ export function ProfileClient({
   const [newDriverPlan, setNewDriverPlan] = useState<
     'monthly_100' | 'weekly_30' | 'trial'
   >('trial');
-  const [newEmail, setNewEmail] = useState('');
+  const [newEmail, setNewEmail] = useState(initialPendingGoogle?.email ?? '');
   const [registering, setRegistering] = useState(false);
   const [newPopiaConsent, setNewPopiaConsent] = useState(false);
   const [newTermsAccepted, setNewTermsAccepted] = useState(false);
@@ -88,9 +126,19 @@ export function ProfileClient({
       const data = (await res.json()) as {
         currentUser: User | null;
         payfastSandbox?: boolean;
+        googleOAuthEnabled?: boolean;
+        pendingGoogle?: PendingGoogleUser | null;
       };
       setCurrentUser(data.currentUser);
       setPayfastSandbox(Boolean(data.payfastSandbox));
+      if (typeof data.googleOAuthEnabled === 'boolean') {
+        setGoogleOAuthEnabled(data.googleOAuthEnabled);
+      }
+      setPendingGoogle(data.pendingGoogle ?? null);
+      if (data.pendingGoogle) {
+        setNewName((prev) => prev || data.pendingGoogle!.name);
+        setNewEmail((prev) => prev || data.pendingGoogle!.email);
+      }
       if (data.currentUser) {
         setVehicleMake(data.currentUser.vehicleMake ?? '');
         setVehicleModel(data.currentUser.vehicleModel ?? '');
@@ -112,12 +160,34 @@ export function ProfileClient({
   }, []);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const googleError = params.get('googleError');
+    if (googleError === 'banned') {
+      setError(
+        'This Google account has been permanently restricted from LiftShare SA following a safety review.'
+      );
+    } else if (googleError === 'already_linked') {
+      setError('This Google account is already linked to another LiftShare SA profile.');
+    } else if (googleError === 'unverified_email') {
+      setError('Your Google account email is not verified.');
+    } else if (googleError === 'not_configured') {
+      setError('Google Sign-In is not configured yet on the server.');
+    } else if (googleError && googleError !== 'cancelled') {
+      setError('Google Sign-In could not be completed. Please try again.');
+    }
+    if (params.get('googleLinked') === '1') {
+      setStatusMsg('Google account linked! You can now sign in with 1 click using Google.');
+    }
+
     if (
-      typeof window !== 'undefined' &&
-      (window.location.search.includes('register=driver') ||
-        window.location.hash === '#register-driver')
+      params.get('register') === 'driver' ||
+      params.get('googleSignup') === '1' ||
+      window.location.hash === '#register-driver'
     ) {
-      setNewIsDriver(true);
+      if (params.get('register') === 'driver') {
+        setNewIsDriver(true);
+      }
       setHighlightRegister(true);
       const el = document.getElementById('register-driver');
       if (el) {
@@ -223,7 +293,7 @@ export function ProfileClient({
       );
       return;
     }
-    if (newPassword.length < 6) {
+    if (!pendingGoogle && newPassword.length < 6) {
       setError('Please choose a password of at least 6 characters.');
       return;
     }
@@ -234,10 +304,10 @@ export function ProfileClient({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'register',
+          action: pendingGoogle ? 'complete_google_registration' : 'register',
           name: newName,
           phone: newPhone,
-          password: newPassword,
+          password: pendingGoogle ? undefined : newPassword,
           bio: newBio,
           emergencyContactName: newEmergencyName || null,
           emergencyContactPhone: newEmergencyPhone || null,
@@ -256,6 +326,7 @@ export function ProfileClient({
         setError(data.error ?? 'Could not register account.');
         return;
       }
+      setPendingGoogle(null);
 
       if (
         newIsDriver &&
@@ -424,14 +495,26 @@ export function ProfileClient({
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={signingIn}
-              className="px-4 py-2 rounded-xl bg-brand-700 hover:bg-brand-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              {signingIn ? 'Signing In...' : 'Sign In'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="submit"
+                disabled={signingIn}
+                className="px-4 py-2 rounded-xl bg-brand-700 hover:bg-brand-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                {signingIn ? 'Signing In...' : 'Sign In'}
+              </button>
+
+              {googleOAuthEnabled && (
+                <a
+                  href="/api/auth/google?next=/"
+                  className="px-4 py-2 rounded-xl border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 text-xs font-semibold inline-flex items-center gap-2 shadow-xs"
+                >
+                  <GoogleLogo />
+                  Continue with Google
+                </a>
+              )}
+            </div>
           </form>
         </>
       )}
@@ -502,6 +585,22 @@ export function ProfileClient({
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200 text-xs font-semibold">
                 Self-Vetted Community Account
               </span>
+              {currentUser.googleLinked ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-brand-800 border border-emerald-200 text-xs font-semibold">
+                  <GoogleLogo />
+                  Google Linked{currentUser.email ? ` (${currentUser.email})` : ''}
+                </span>
+              ) : (
+                googleOAuthEnabled && (
+                  <a
+                    href="/api/auth/google?mode=link&next=/profile"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 text-xs font-semibold"
+                  >
+                    <GoogleLogo />
+                    Link Google Account
+                  </a>
+                )
+              )}
             </div>
 
             {/* Driver Membership Summary */}
@@ -617,14 +716,57 @@ export function ProfileClient({
             : 'border-zinc-200'
         }`}
       >
-        <div className="flex items-center gap-2">
-          <UserPlus className="w-4 h-4 text-brand-700" />
-          <h2 className="font-bold text-sm text-zinc-900">
-            Register a New LiftShare SA Account
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <UserPlus className="w-4 h-4 text-brand-700" />
+            <h2 className="font-bold text-sm text-zinc-900">
+              {pendingGoogle
+                ? 'Complete Your Google Account Registration'
+                : 'Register a New LiftShare SA Account'}
+            </h2>
+          </div>
+          {!currentUser && googleOAuthEnabled && !pendingGoogle && (
+            <a
+              href="/api/auth/google?next=/profile"
+              className="px-3 py-1.5 rounded-xl border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 text-[11px] font-semibold inline-flex items-center gap-1.5"
+            >
+              <GoogleLogo />
+              Sign up with Google
+            </a>
+          )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        {pendingGoogle && (
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs text-brand-900">
+            <div className="flex items-center gap-2">
+              <GoogleLogo />
+              <span>
+                Signed in with Google as <strong>{pendingGoogle.email}</strong>. Add
+                your SA mobile number and accept POPIA &amp; Terms below to finish.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                await fetch('/api/users', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ action: 'clear_google_pending' }),
+                });
+                setPendingGoogle(null);
+              }}
+              className="text-[11px] font-semibold text-zinc-600 hover:text-zinc-900 underline"
+            >
+              Cancel Google
+            </button>
+          </div>
+        )}
+
+        <div
+          className={`grid grid-cols-1 ${
+            pendingGoogle ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
+          } gap-2`}
+        >
           <input
             required
             value={newName}
@@ -639,15 +781,17 @@ export function ProfileClient({
             placeholder="SA Mobile (e.g. 082 555 1234)"
             className="h-9 px-3 rounded-xl border border-zinc-200 bg-zinc-50 text-xs"
           />
-          <input
-            required
-            type="password"
-            minLength={6}
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            placeholder="Password (min 6 chars)"
-            className="h-9 px-3 rounded-xl border border-zinc-200 bg-zinc-50 text-xs"
-          />
+          {!pendingGoogle && (
+            <input
+              required
+              type="password"
+              minLength={6}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Password (min 6 chars)"
+              className="h-9 px-3 rounded-xl border border-zinc-200 bg-zinc-50 text-xs"
+            />
+          )}
         </div>
 
         <input

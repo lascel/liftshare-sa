@@ -283,6 +283,10 @@ async function initSchema(client: PoolClient): Promise<void> {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS emergency_contact_name TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS emergency_contact_phone TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'local';
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
     ALTER TABLE safety_reports ADD COLUMN IF NOT EXISTS severity TEXT NOT NULL DEFAULT 'standard';
     ALTER TABLE trips ADD COLUMN IF NOT EXISTS share_to_facebook INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE trips ADD COLUMN IF NOT EXISTS facebook_post_id TEXT;
@@ -799,6 +803,9 @@ type RawUserRow = {
   deletion_reason: string | null;
   emergency_contact_name?: string | null;
   emergency_contact_phone?: string | null;
+  google_sub?: string | null;
+  email?: string | null;
+  auth_provider?: string | null;
   password_hash?: string | null;
   created_at: string;
 };
@@ -808,6 +815,8 @@ export function mapUserRow(r: RawUserRow): User {
     id: r.id,
     name: r.name,
     phone: r.phone,
+    email: r.email ?? null,
+    googleLinked: Boolean(r.google_sub),
     bio: r.bio,
     isDriver: Boolean(r.is_driver),
     idVerified: Boolean(r.id_verified),
@@ -1148,11 +1157,60 @@ export async function setUserPasswordHash(
   ]);
 }
 
+export async function getUserByGoogleSub(googleSub: string): Promise<User | null> {
+  const clean = googleSub.trim();
+  if (!clean) return null;
+  const pool = await ensureDbInitialized();
+  const res = await pool.query<RawUserRow>(
+    'SELECT * FROM users WHERE google_sub = $1 LIMIT 1',
+    [clean]
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+  await syncExpiredDriverPassesWithQueryable(pool, row.id);
+  const refreshed = await pool.query<RawUserRow>('SELECT * FROM users WHERE id = $1', [
+    row.id,
+  ]);
+  return refreshed.rows[0] ? mapUserRow(refreshed.rows[0]) : null;
+}
+
+export async function linkGoogleAccountToUser(
+  userId: string,
+  googleSub: string,
+  email: string
+): Promise<{ ok: boolean; error?: string; user?: User }> {
+  const cleanSub = googleSub.trim();
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanSub || !cleanEmail) {
+    return { ok: false, error: 'Invalid Google account details.' };
+  }
+  const pool = await ensureDbInitialized();
+  const existing = await pool.query<{ id: string }>(
+    'SELECT id FROM users WHERE google_sub = $1 LIMIT 1',
+    [cleanSub]
+  );
+  if (existing.rows[0] && existing.rows[0].id !== userId) {
+    return {
+      ok: false,
+      error: 'This Google account is already linked to another LiftShare SA profile.',
+    };
+  }
+  await pool.query(
+    'UPDATE users SET google_sub = $1, email = COALESCE(NULLIF(email, \'\'), $2) WHERE id = $3',
+    [cleanSub, cleanEmail, userId]
+  );
+  const updated = await getUserById(userId);
+  return updated ? { ok: true, user: updated } : { ok: false, error: 'User not found.' };
+}
+
 export async function createUser(input: {
   name: string;
   phone: string;
   bio: string;
-  passwordHash: string;
+  passwordHash: string | null;
+  googleSub?: string | null;
+  email?: string | null;
+  authProvider?: 'local' | 'google';
   isDriver: boolean;
   registrationPlan?: 'trial' | 'monthly_100' | 'weekly_30';
   vehicleMake: string | null;
@@ -1185,17 +1243,20 @@ export async function createUser(input: {
   await pool.query(
     `
     INSERT INTO users (
-      id, name, phone, bio, password_hash, is_driver, id_verified, license_verified,
+      id, name, phone, email, google_sub, auth_provider, bio, password_hash, is_driver, id_verified, license_verified,
       rating, rides_count, vehicle_make, vehicle_model, vehicle_color, vehicle_plate,
       driver_plan, driver_pass_until, trial_used,
       emergency_contact_name, emergency_contact_phone,
       popia_consent_at, popia_consent_version, terms_accepted_at, created_at
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
   `,
     [
       id,
       input.name,
       input.phone,
+      input.email ? input.email.trim().toLowerCase() : null,
+      input.googleSub ? input.googleSub.trim() : null,
+      input.authProvider ?? 'local',
       input.bio,
       input.passwordHash,
       becomingDriver && !wantsPaidPlan ? 1 : 0,
@@ -2751,8 +2812,10 @@ export async function getFacebookSyncStats(): Promise<{
 // Ban Blocklist, Safety Reports & Reviews
 // ==========================================
 
+export type BannedIdentifierType = 'phone' | 'plate' | 'email' | 'google_sub';
+
 export function hashBannedIdentifier(
-  idType: 'phone' | 'plate',
+  idType: BannedIdentifierType,
   normalizedValue: string
 ): string {
   return crypto
@@ -2764,42 +2827,46 @@ export function hashBannedIdentifier(
 export async function banUserIdentifiers(
   phone?: string | null,
   vehiclePlate?: string | null,
-  reason = 'Removed following safety review'
+  reason = 'Removed following safety review',
+  email?: string | null,
+  googleSub?: string | null
 ): Promise<void> {
   const pool = await ensureDbInitialized();
   const now = new Date().toISOString();
   const normPhone = normalizeSaPhone(phone ?? '');
   const normPlate = normalizeVehiclePlate(vehiclePlate);
+  const normEmail = (email ?? '').trim().toLowerCase();
+  const normSub = (googleSub ?? '').trim();
 
-  if (normPhone.length >= 9) {
+  const items: Array<{ type: BannedIdentifierType; val: string }> = [];
+  if (normPhone.length >= 9) items.push({ type: 'phone', val: normPhone });
+  if (normPlate.length >= 3) items.push({ type: 'plate', val: normPlate });
+  if (normEmail.includes('@')) items.push({ type: 'email', val: normEmail });
+  if (normSub) items.push({ type: 'google_sub', val: normSub });
+
+  for (const item of items) {
     await pool.query(
       `
       INSERT INTO banned_identifiers (identifier_hash, identifier_type, reason, banned_at)
-      VALUES ($1, 'phone', $2, $3)
+      VALUES ($1, $2, $3, $4)
       ON CONFLICT (identifier_hash) DO NOTHING
     `,
-      [hashBannedIdentifier('phone', normPhone), reason, now]
-    );
-  }
-  if (normPlate.length >= 3) {
-    await pool.query(
-      `
-      INSERT INTO banned_identifiers (identifier_hash, identifier_type, reason, banned_at)
-      VALUES ($1, 'plate', $2, $3)
-      ON CONFLICT (identifier_hash) DO NOTHING
-    `,
-      [hashBannedIdentifier('plate', normPlate), reason, now]
+      [hashBannedIdentifier(item.type, item.val), item.type, reason, now]
     );
   }
 }
 
 export async function isIdentifierBanned(
   phone?: string | null,
-  vehiclePlate?: string | null
-): Promise<{ banned: boolean; matchedBy: 'phone' | 'plate' | null }> {
+  vehiclePlate?: string | null,
+  email?: string | null,
+  googleSub?: string | null
+): Promise<{ banned: boolean; matchedBy: BannedIdentifierType | null }> {
   const pool = await ensureDbInitialized();
   const normPhone = normalizeSaPhone(phone ?? '');
   const normPlate = normalizeVehiclePlate(vehiclePlate);
+  const normEmail = (email ?? '').trim().toLowerCase();
+  const normSub = (googleSub ?? '').trim();
 
   const hashes: string[] = [];
   if (normPhone.length >= 9) {
@@ -2808,6 +2875,12 @@ export async function isIdentifierBanned(
   if (normPlate.length >= 3) {
     hashes.push(hashBannedIdentifier('plate', normPlate));
   }
+  if (normEmail.includes('@')) {
+    hashes.push(hashBannedIdentifier('email', normEmail));
+  }
+  if (normSub) {
+    hashes.push(hashBannedIdentifier('google_sub', normSub));
+  }
   if (hashes.length === 0) return { banned: false, matchedBy: null };
 
   const res = await pool.query<{ identifier_type: string }>(
@@ -2815,9 +2888,12 @@ export async function isIdentifierBanned(
     [hashes]
   );
   if (res.rows.length === 0) return { banned: false, matchedBy: null };
+  const t = res.rows[0].identifier_type;
+  const matchedBy: BannedIdentifierType =
+    t === 'plate' || t === 'email' || t === 'google_sub' ? t : 'phone';
   return {
     banned: true,
-    matchedBy: res.rows[0].identifier_type === 'plate' ? 'plate' : 'phone',
+    matchedBy,
   };
 }
 
@@ -2842,11 +2918,23 @@ export async function removeAndBanUserFromReport(input: {
   const user = await getUserById(input.userId);
   if (!user) return null;
 
+  const extraRes = await pool.query<{ google_sub: string | null; email: string | null }>(
+    'SELECT google_sub, email FROM users WHERE id = $1',
+    [input.userId]
+  );
+  const extra = extraRes.rows[0];
+
   const fbPostIds = await listFacebookPostIdsForUser(input.userId);
   const reason = input.reason?.trim() || 'Removed & banned by Admin after safety review';
   const now = new Date().toISOString();
 
-  await banUserIdentifiers(user.phone, user.vehiclePlate, reason);
+  await banUserIdentifiers(
+    user.phone,
+    user.vehiclePlate,
+    reason,
+    extra?.email ?? user.email,
+    extra?.google_sub
+  );
 
   await pool.query(
     `

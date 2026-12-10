@@ -1,9 +1,11 @@
+import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import {
   getSessionCookieOptions,
   hashPassword,
   signSessionCookie,
   verifyPassword,
+  verifyPayloadToken,
 } from '@/lib/auth';
 import { getPayFastConfig } from '@/lib/billing';
 import {
@@ -16,13 +18,23 @@ import {
   setUserPasswordHash,
   updateUserProfile,
 } from '@/lib/db';
+import {
+  getGoogleOAuthConfig,
+  GOOGLE_PENDING_COOKIE_NAME,
+  type PendingGoogleProfile,
+} from '@/lib/googleAuth';
 import { getOptionalCurrentUser, SESSION_COOKIE_NAME } from '@/lib/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const reqUrl = new URL(request.url);
+    const cookieStore = await cookies();
+    const pendingRaw = cookieStore.get(GOOGLE_PENDING_COOKIE_NAME)?.value;
+    const pending = verifyPayloadToken<PendingGoogleProfile>(pendingRaw);
+
     const [currentUser, adminContactEmail] = await Promise.all([
       getOptionalCurrentUser(),
       getAdminContactEmail(),
@@ -31,6 +43,10 @@ export async function GET() {
       currentUser,
       adminContactEmail,
       payfastSandbox: getPayFastConfig().sandbox,
+      googleOAuthEnabled: getGoogleOAuthConfig(reqUrl.origin).configured,
+      pendingGoogle: pending
+        ? { email: pending.email, name: pending.name }
+        : null,
     });
   } catch (err) {
     console.error('GET /api/users failed:', err);
@@ -46,6 +62,13 @@ export async function POST(request: Request) {
     if (action === 'logout') {
       const res = NextResponse.json({ ok: true, currentUser: null });
       res.cookies.set(SESSION_COOKIE_NAME, '', getSessionCookieOptions(0));
+      res.cookies.set(GOOGLE_PENDING_COOKIE_NAME, '', getSessionCookieOptions(0));
+      return res;
+    }
+
+    if (action === 'clear_google_pending') {
+      const res = NextResponse.json({ ok: true });
+      res.cookies.set(GOOGLE_PENDING_COOKIE_NAME, '', getSessionCookieOptions(0));
       return res;
     }
 
@@ -72,7 +95,8 @@ export async function POST(request: Request) {
 
       const banCheck = await isIdentifierBanned(
         authRecord.user.phone,
-        authRecord.user.vehiclePlate
+        authRecord.user.vehiclePlate,
+        authRecord.user.email
       );
       if (banCheck.banned) {
         return NextResponse.json(
@@ -124,8 +148,26 @@ export async function POST(request: Request) {
       return res;
     }
 
-    // Registration flow
-    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    // Registration flow (standard or Google-verified onboarding)
+    const isGoogleOnboarding = action === 'complete_google_registration';
+    let googleProfile: PendingGoogleProfile | null = null;
+    if (isGoogleOnboarding) {
+      const cookieStore = await cookies();
+      const pendingRaw = cookieStore.get(GOOGLE_PENDING_COOKIE_NAME)?.value;
+      googleProfile = verifyPayloadToken<PendingGoogleProfile>(pendingRaw);
+      if (!googleProfile) {
+        return NextResponse.json(
+          {
+            error:
+              'Your Google sign-in session expired. Please click Continue with Google again.',
+          },
+          { status: 401 }
+        );
+      }
+    }
+
+    const nameInput = typeof body.name === 'string' ? body.name.trim() : '';
+    const name = nameInput || googleProfile?.name || '';
     const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
     const password = typeof body.password === 'string' ? body.password : '';
     const bio = typeof body.bio === 'string' ? body.bio.trim() : '';
@@ -162,7 +204,7 @@ export async function POST(request: Request) {
       );
     }
 
-    if (password.length < 6) {
+    if (!isGoogleOnboarding && password.length < 6) {
       return NextResponse.json(
         { error: 'Please choose a password of at least 6 characters.' },
         { status: 400 }
@@ -186,12 +228,17 @@ export async function POST(request: Request) {
       );
     }
 
-    const banCheck = await isIdentifierBanned(phone, isDriver ? vehiclePlate : null);
+    const banCheck = await isIdentifierBanned(
+      phone,
+      isDriver ? vehiclePlate : null,
+      googleProfile?.email ?? null,
+      googleProfile?.sub ?? null
+    );
     if (banCheck.banned) {
       return NextResponse.json(
         {
           error:
-            'This mobile number or vehicle registration has been permanently restricted from LiftShare SA following a safety review.',
+            'This mobile number, Google account, or vehicle registration has been permanently restricted from LiftShare SA following a safety review.',
         },
         { status: 403 }
       );
@@ -212,8 +259,9 @@ export async function POST(request: Request) {
     if (dupCheck.conflict === 'phone') {
       return NextResponse.json(
         {
-          error:
-            'An account with this South African mobile number already exists. Please sign in instead of registering again.',
+          error: isGoogleOnboarding
+            ? 'An account with this South African mobile number already exists. Please sign in with your mobile number & password, then link Google from your Profile.'
+            : 'An account with this South African mobile number already exists. Please sign in instead of registering again.',
         },
         { status: 409 }
       );
@@ -245,7 +293,10 @@ export async function POST(request: Request) {
       name,
       phone,
       bio,
-      passwordHash: hashPassword(password),
+      passwordHash: isGoogleOnboarding ? null : hashPassword(password),
+      googleSub: googleProfile?.sub ?? null,
+      email: googleProfile?.email ?? null,
+      authProvider: isGoogleOnboarding ? 'google' : 'local',
       isDriver,
       registrationPlan,
       vehicleMake,
@@ -264,6 +315,9 @@ export async function POST(request: Request) {
       signSessionCookie(created.id),
       getSessionCookieOptions()
     );
+    if (isGoogleOnboarding) {
+      res.cookies.set(GOOGLE_PENDING_COOKIE_NAME, '', getSessionCookieOptions(0));
+    }
     return res;
   } catch (err) {
     console.error('POST /api/users failed:', err);

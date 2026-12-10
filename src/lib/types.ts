@@ -50,6 +50,8 @@ export interface User {
   id: string;
   name: string;
   phone: string;
+  email?: string | null;
+  googleLinked?: boolean;
   bio: string;
   isDriver: boolean;
   idVerified: boolean;

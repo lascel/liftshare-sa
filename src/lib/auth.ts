@@ -69,3 +69,43 @@ export function getSessionCookieOptions(maxAge = 60 * 60 * 24 * 30) {
     secure: isHttps,
   };
 }
+
+export function signPayloadToken<T extends { exp: number }>(payload: T): string {
+  const data = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`payload:${data}`)
+    .digest('base64url');
+  return `${data}.${sig}`;
+}
+
+export function verifyPayloadToken<T extends { exp: number }>(
+  raw: string | undefined
+): T | null {
+  if (!raw) return null;
+  const dotIdx = raw.lastIndexOf('.');
+  if (dotIdx <= 0) return null;
+  const data = raw.slice(0, dotIdx);
+  const sig = raw.slice(dotIdx + 1);
+  if (!data || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`payload:${data}`)
+    .digest('base64url');
+
+  const actualBuf = Buffer.from(sig, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (actualBuf.length !== expectedBuf.length) return null;
+  if (!crypto.timingSafeEqual(actualBuf, expectedBuf)) return null;
+
+  try {
+    const parsed = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')) as T;
+    if (typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
