@@ -3,10 +3,38 @@ import { AppShell } from '@/components/AppShell';
 import { PwaRegister } from '@/components/PwaRegister';
 import './globals.css';
 
+const APP_URL = (
+  process.env.APP_URL?.trim() || 'https://www.liftshare-sa.co.za'
+).replace(/\/+$/, '');
+
 export const metadata: Metadata = {
+  metadataBase: new URL(APP_URL),
   title: 'LiftShare SA — South Africa Ride & Fuel Cost-Sharing',
   description:
-    'Share fuel costs and travel safely between towns and cities across South Africa.',
+    'Share fuel costs and travel between towns and cities across South Africa. Connect directly with drivers and passengers in-app.',
+  keywords: [
+    'LiftShare SA',
+    'lift share South Africa',
+    'carpool South Africa',
+    'split fuel costs',
+    'rideshare SA',
+    'intercity lifts South Africa',
+  ],
+  openGraph: {
+    title: 'LiftShare SA — South Africa Ride & Fuel Cost-Sharing',
+    description:
+      'Find or offer inter-town lifts across South Africa and share petrol costs directly with fellow travellers.',
+    url: APP_URL,
+    siteName: 'LiftShare SA',
+    locale: 'en_ZA',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary',
+    title: 'LiftShare SA — South Africa Ride & Fuel Cost-Sharing',
+    description:
+      'Find or offer inter-town lifts across South Africa and share petrol costs directly.',
+  },
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [

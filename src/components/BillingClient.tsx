@@ -163,7 +163,7 @@ export function BillingClient({ initialData }: BillingClientProps) {
         setReturnBanner({
           kind: 'cancelled',
           ref,
-          message: `PayFast checkout (${ref}) was cancelled. You can retry anytime below.`,
+          message: `PayFast checkout${ref ? ` (${ref})` : ''} was cancelled — you have not been charged. You can retry anytime or pay via EFT below.`,
         });
       }
     })();
