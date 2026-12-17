@@ -77,3 +77,9 @@ export function getDriverPassInfo(
     expiresAt: user.driverPassUntil,
   };
 }
+
+export function shouldShowSubscriptionCta(passInfo: DriverPassInfo): boolean {
+  if (passInfo.status === 'expired' || passInfo.status === 'active') return true;
+  if (passInfo.status === 'trial') return passInfo.daysLeft <= 5;
+  return false;
+}

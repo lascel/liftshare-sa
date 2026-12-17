@@ -22,7 +22,7 @@ import {
   getLandmarksForTown,
   getTownCoords,
 } from '@/lib/location';
-import { getDriverPassInfo } from '@/lib/passInfo';
+import { getDriverPassInfo, shouldShowSubscriptionCta } from '@/lib/passInfo';
 import {
   getCorridorGuideline,
   getRelativeIsoDate,
@@ -283,9 +283,11 @@ export function PostTripForm({ currentUser }: PostTripFormProps) {
               <strong>{passInfo.planLabel}</strong> · {passInfo.daysLeft} day
               {passInfo.daysLeft === 1 ? '' : 's'} left · Unlimited lifts
             </span>
-            <Link href="/billing" className="font-semibold text-brand-700 hover:underline">
-              Manage Pass
-            </Link>
+            {shouldShowSubscriptionCta(passInfo) && (
+              <Link href="/billing" className="font-semibold text-brand-700 hover:underline">
+                {passInfo.status === 'trial' ? 'Renew Pass' : 'Manage Pass'}
+              </Link>
+            )}
           </div>
         ) : (
           <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-brand-900">

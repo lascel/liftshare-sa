@@ -18,7 +18,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { PushNotificationToggle } from '@/components/PushNotificationToggle';
-import { getDriverPassInfo } from '@/lib/passInfo';
+import { getDriverPassInfo, shouldShowSubscriptionCta } from '@/lib/passInfo';
 import type { User } from '@/lib/types';
 
 interface PendingGoogleUser {
@@ -28,7 +28,6 @@ interface PendingGoogleUser {
 
 interface ProfileClientProps {
   initialUser: User | null;
-  payfastSandbox: boolean;
   initialGoogleOAuthEnabled?: boolean;
   initialPendingGoogle?: PendingGoogleUser | null;
 }
@@ -58,13 +57,11 @@ function GoogleLogo() {
 
 export function ProfileClient({
   initialUser,
-  payfastSandbox: initialSandbox,
   initialGoogleOAuthEnabled = false,
   initialPendingGoogle = null,
 }: ProfileClientProps) {
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<User | null>(initialUser);
-  const [payfastSandbox, setPayfastSandbox] = useState(initialSandbox);
   const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(
     initialGoogleOAuthEnabled
   );
@@ -106,10 +103,6 @@ export function ProfileClient({
   const [newModel, setNewModel] = useState('');
   const [newColor, setNewColor] = useState('');
   const [newPlate, setNewPlate] = useState('');
-  const [newDriverPlan, setNewDriverPlan] = useState<
-    'monthly_100' | 'weekly_30' | 'trial'
-  >('trial');
-  const [newEmail, setNewEmail] = useState(initialPendingGoogle?.email ?? '');
   const [registering, setRegistering] = useState(false);
   const [newPopiaConsent, setNewPopiaConsent] = useState(false);
   const [newTermsAccepted, setNewTermsAccepted] = useState(false);
@@ -125,19 +118,16 @@ export function ProfileClient({
     if (res.ok) {
       const data = (await res.json()) as {
         currentUser: User | null;
-        payfastSandbox?: boolean;
         googleOAuthEnabled?: boolean;
         pendingGoogle?: PendingGoogleUser | null;
       };
       setCurrentUser(data.currentUser);
-      setPayfastSandbox(Boolean(data.payfastSandbox));
       if (typeof data.googleOAuthEnabled === 'boolean') {
         setGoogleOAuthEnabled(data.googleOAuthEnabled);
       }
       setPendingGoogle(data.pendingGoogle ?? null);
       if (data.pendingGoogle) {
         setNewName((prev) => prev || data.pendingGoogle!.name);
-        setNewEmail((prev) => prev || data.pendingGoogle!.email);
       }
       if (data.currentUser) {
         setVehicleMake(data.currentUser.vehicleMake ?? '');
@@ -299,7 +289,6 @@ export function ProfileClient({
     }
     setRegistering(true);
     try {
-      const registrationPlan = newIsDriver ? newDriverPlan : 'trial';
       const res = await fetch('/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -312,7 +301,7 @@ export function ProfileClient({
           emergencyContactName: newEmergencyName || null,
           emergencyContactPhone: newEmergencyPhone || null,
           isDriver: newIsDriver,
-          registrationPlan,
+          registrationPlan: 'trial',
           popiaConsent: newPopiaConsent,
           termsAccepted: newTermsAccepted,
           vehicleMake: newIsDriver ? newMake : null,
@@ -328,53 +317,9 @@ export function ProfileClient({
       }
       setPendingGoogle(null);
 
-      if (
-        newIsDriver &&
-        (newDriverPlan === 'monthly_100' || newDriverPlan === 'weekly_30')
-      ) {
-        const payRes = await fetch('/api/payments/checkout', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            planId: newDriverPlan,
-            method: 'payfast',
-            email: newEmail,
-            source: 'registration',
-          }),
-        });
-        const payData = (await payRes.json()) as {
-          error?: string;
-          payfastUrl?: string;
-          fields?: Record<string, string>;
-        };
-        if (!payRes.ok || !payData.payfastUrl || !payData.fields) {
-          setError(
-            payData.error ??
-              `Account created, but ${payfastSandbox ? 'PayFast Sandbox' : 'PayFast'} checkout could not start. You can retry on /billing.`
-          );
-          await loadData();
-          return;
-        }
-
-        const form = document.createElement('form');
-        form.method = 'POST';
-        form.action = payData.payfastUrl;
-        for (const [k, v] of Object.entries(payData.fields)) {
-          const input = document.createElement('input');
-          input.type = 'hidden';
-          input.name = k;
-          input.value = v;
-          form.appendChild(input);
-        }
-        document.body.appendChild(form);
-        form.submit();
-        return;
-      }
-
       setNewName('');
       setNewPhone('');
       setNewPassword('');
-      setNewEmail('');
       setNewBio('');
       setNewEmergencyName('');
       setNewEmergencyPhone('');
@@ -618,13 +563,17 @@ export function ProfileClient({
                           : 'Passengers ride free · Add a car for 30-day free trial (unlimited lifts)'}
                     </div>
                   </div>
-                  <Link
-                    href="/billing"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold shrink-0"
-                  >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    Driver Pass
-                  </Link>
+                  {shouldShowSubscriptionCta(passInfo) && (
+                    <Link
+                      href="/billing"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold shrink-0"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      {passInfo.status === 'expired'
+                        ? 'Renew Driver Pass'
+                        : 'Driver Pass'}
+                    </Link>
+                  )}
                 </div>
               );
             })()}
@@ -859,60 +808,16 @@ export function ProfileClient({
               />
             </div>
 
-            <div className="p-3 rounded-xl bg-brand-50/70 border border-brand-200 space-y-2">
-              <div className="text-xs font-bold text-brand-900">
-                Driver Membership Plan (
-                {payfastSandbox ? 'PayFast Sandbox' : 'PayFast'})
+            <div className="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 text-xs text-brand-900 space-y-1">
+              <div className="font-bold flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-brand-700 shrink-0" />
+                30-Day Free Driver Trial Included
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {(
-                  [
-                    {
-                      id: 'trial',
-                      title: 'R0 / 30-Day Free Trial',
-                      sub: 'Unlimited lifts · 30 days',
-                    },
-                    {
-                      id: 'monthly_100',
-                      title: 'R80 / 30 days',
-                      sub: `${payfastSandbox ? 'PayFast Sandbox' : 'PayFast Live'} · Unlimited`,
-                    },
-                    {
-                      id: 'weekly_30',
-                      title: 'R30 / 7 days',
-                      sub: `${payfastSandbox ? 'PayFast Sandbox' : 'PayFast Live'} · Unlimited`,
-                    },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setNewDriverPlan(opt.id)}
-                    className={`text-left p-2.5 rounded-xl border text-xs transition ${
-                      newDriverPlan === opt.id
-                        ? 'bg-white border-brand-700 ring-1 ring-brand-700 text-brand-900'
-                        : 'bg-white/60 border-zinc-200 text-zinc-700 hover:border-brand-300'
-                    }`}
-                  >
-                    <div className="font-bold">{opt.title}</div>
-                    <div className="text-[10px] text-zinc-500 mt-0.5">{opt.sub}</div>
-                  </button>
-                ))}
-              </div>
-              <p className="text-[11px] text-brand-900/80">
-                Note: Membership plans unlock trip listing capacity only — LiftShare SA
-                does not verify, endorse, or insure drivers or vehicles.
+              <p className="text-[11px] text-brand-900/90 leading-relaxed">
+                New drivers automatically get 30 days of unlimited lift posting for free —
+                no card or upfront payment needed. Note: LiftShare SA does not verify,
+                endorse, or insure drivers or vehicles.
               </p>
-
-              {newDriverPlan !== 'trial' && (
-                <input
-                  type="email"
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                  placeholder="Email for PayFast receipt (recommended)"
-                  className="w-full h-9 px-3 rounded-xl border border-brand-200 bg-white text-xs"
-                />
-              )}
             </div>
           </div>
         )}
@@ -959,11 +864,11 @@ export function ProfileClient({
           disabled={registering}
           className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5"
         >
-          <CreditCard className="w-3.5 h-3.5" />
+          <UserPlus className="w-3.5 h-3.5" />
           {registering
-            ? 'Preparing Account & PayFast...'
-            : newIsDriver && newDriverPlan !== 'trial'
-              ? `Register & Pay R${newDriverPlan === 'monthly_100' ? 80 : 30} via ${payfastSandbox ? 'PayFast Sandbox' : 'PayFast'}`
+            ? 'Creating Account...'
+            : newIsDriver
+              ? 'Create Account & Start 30-Day Free Trial'
               : 'Create Account & Sign In'}
         </button>
       </form>

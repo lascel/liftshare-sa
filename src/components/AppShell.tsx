@@ -15,6 +15,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
+import { getDriverPassInfo, shouldShowSubscriptionCta } from '@/lib/passInfo';
 import type { User } from '@/lib/types';
 import { PushNotificationToggle } from './PushNotificationToggle';
 
@@ -196,14 +197,24 @@ export function AppShell({ children }: AppShellProps) {
                         <UserIcon className="w-3.5 h-3.5 text-brand-700" />
                         My Profile &amp; Safety
                       </Link>
-                      <Link
-                        href="/billing"
-                        onClick={() => setShowUserMenu(false)}
-                        className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-amber-800 hover:bg-amber-50"
-                      >
-                        <CreditCard className="w-3.5 h-3.5 text-amber-700" />
-                        Driver Pass (R80/mo · R30/7d)
-                      </Link>
+                      {(() => {
+                        const passInfo = getDriverPassInfo(currentUser);
+                        if (!shouldShowSubscriptionCta(passInfo)) return null;
+                        return (
+                          <Link
+                            href="/billing"
+                            onClick={() => setShowUserMenu(false)}
+                            className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-amber-800 hover:bg-amber-50"
+                          >
+                            <CreditCard className="w-3.5 h-3.5 text-amber-700" />
+                            {passInfo.status === 'expired'
+                              ? 'Renew Driver Pass (R80/mo · R30/7d)'
+                              : passInfo.status === 'trial'
+                                ? `Trial Ending Soon (${passInfo.daysLeft}d left)`
+                                : 'Driver Pass (R80/mo · R30/7d)'}
+                          </Link>
+                        );
+                      })()}
                       <Link
                         href="/privacy"
                         onClick={() => setShowUserMenu(false)}

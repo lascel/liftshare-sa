@@ -1,7 +1,6 @@
 import { cookies } from 'next/headers';
 import { ProfileClient } from '@/components/ProfileClient';
 import { verifyPayloadToken } from '@/lib/auth';
-import { getPayFastConfig } from '@/lib/billing';
 import {
   getGoogleOAuthConfig,
   GOOGLE_PENDING_COOKIE_NAME,
@@ -17,7 +16,6 @@ export default async function ProfilePage() {
     getOptionalCurrentUser(),
     cookies(),
   ]);
-  const payfastSandbox = getPayFastConfig().sandbox;
   const googleOAuthEnabled = getGoogleOAuthConfig().configured;
   const pendingRaw = cookieStore.get(GOOGLE_PENDING_COOKIE_NAME)?.value;
   const pending = verifyPayloadToken<PendingGoogleProfile>(pendingRaw);
@@ -25,7 +23,6 @@ export default async function ProfilePage() {
   return (
     <ProfileClient
       initialUser={currentUser}
-      payfastSandbox={payfastSandbox}
       initialGoogleOAuthEnabled={googleOAuthEnabled}
       initialPendingGoogle={
         pending ? { email: pending.email, name: pending.name } : null

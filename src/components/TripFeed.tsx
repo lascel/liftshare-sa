@@ -179,7 +179,7 @@ export function TripFeed({ initialTrips }: TripFeedProps) {
           <div className="pr-7 space-y-2.5">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[11px] font-bold">
               <Car className="w-3.5 h-3.5" />
-              30-Day Free Driver Pass · R80/mo Unlimited or R30/7d
+              30-Day Free Driver Trial · Passengers Always Free
             </div>
 
             <div>
@@ -187,8 +187,8 @@ export function TripFeed({ initialTrips }: TripFeedProps) {
                 Driving with empty seats? Share your trip &amp; split petrol!
               </h2>
               <p className="text-xs text-emerald-100/95 mt-0.5 leading-relaxed">
-                Register as a car owner to post your trips across South
-                Africa, split fuel costs with commuters, and keep 100% of fuel
+                Register free as a car owner to post unlimited trips for 30 days across
+                South Africa, split fuel costs with commuters, and keep 100% of fuel
                 contributions.
               </p>
             </div>
@@ -198,14 +198,8 @@ export function TripFeed({ initialTrips }: TripFeedProps) {
                 href="/profile?register=driver#register-driver"
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-brand-800 hover:bg-amber-50 text-xs font-bold shadow-sm transition"
               >
-                Register as a Driver
+                Register Free as a Driver
                 <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-              <Link
-                href="/billing"
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition"
-              >
-                View Driver Passes
               </Link>
             </div>
           </div>
