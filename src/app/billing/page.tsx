@@ -6,10 +6,18 @@ import {
   getPayFastConfig,
 } from '@/lib/billing';
 import { countActiveTripsForDriver, listPayments } from '@/lib/db';
+import { buildPageMetadata } from '@/lib/seo';
 import { getOptionalCurrentUser } from '@/lib/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+export const metadata = buildPageMetadata({
+  title: 'Driver Pass & Billing · LiftShare SA',
+  description:
+    'Check your LiftShare SA 30-day free driver trial status or activate a 7-day or 30-day unlimited driver pass via PayFast or bank EFT.',
+  path: '/billing',
+});
 
 export default async function BillingPage() {
   const currentUser = await getOptionalCurrentUser();

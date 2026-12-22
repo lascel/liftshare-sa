@@ -6,6 +6,14 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { buildPageMetadata } from '@/lib/seo';
+
+export const metadata = buildPageMetadata({
+  title: 'POPIA Privacy Notice · LiftShare SA',
+  description:
+    'Learn how LiftShare SA protects personal information under South Africa’s POPIA Act and how to export or delete your account data.',
+  path: '/privacy',
+});
 
 export default function PrivacyNoticePage() {
   return (

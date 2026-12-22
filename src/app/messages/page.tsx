@@ -2,11 +2,20 @@ import Link from 'next/link';
 import { ArrowRight, Calendar, MessageCircle } from 'lucide-react';
 import { listRequestsForUser } from '@/lib/db';
 import { sanitizeRequestForViewer } from '@/lib/privacy';
+import { buildPageMetadata } from '@/lib/seo';
 import { getOptionalCurrentUser } from '@/lib/session';
 import { formatTripDate } from '@/lib/towns';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+export const metadata = buildPageMetadata({
+  title: 'Messages & Seat Requests · LiftShare SA',
+  description:
+    'Coordinate lift pickups and seat requests directly inside LiftShare SA.',
+  path: '/messages',
+  noIndex: true,
+});
 
 export default async function MessagesPage() {
   const currentUser = await getOptionalCurrentUser();

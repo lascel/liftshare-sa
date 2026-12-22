@@ -1,11 +1,5 @@
 import type { MetadataRoute } from 'next';
-
-function getAppUrl(): string {
-  return (process.env.APP_URL?.trim() || 'https://www.liftshare-sa.co.za').replace(
-    /\/+$/,
-    ''
-  );
-}
+import { getAppUrl } from '@/lib/seo';
 
 export default function robots(): MetadataRoute.Robots {
   const baseUrl = getAppUrl();

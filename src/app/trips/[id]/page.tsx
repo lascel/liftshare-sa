@@ -8,6 +8,7 @@ import {
   listReviewsForUser,
 } from '@/lib/db';
 import { sanitizeRequestForViewer, sanitizeTripForViewer } from '@/lib/privacy';
+import { buildPageMetadata } from '@/lib/seo';
 import { getOptionalCurrentUser } from '@/lib/session';
 import { formatTripDate } from '@/lib/towns';
 
@@ -22,15 +23,14 @@ export async function generateMetadata({
   const { id } = await params;
   const trip = await getTripById(id);
   if (!trip) {
-    return {
+    return buildPageMetadata({
       title: 'Trip Not Found · LiftShare SA',
-    };
+      description: 'This trip listing is no longer available on LiftShare SA.',
+      path: `/trips/${id}`,
+      noIndex: true,
+    });
   }
 
-  const appUrl = (process.env.APP_URL?.trim() || 'https://www.liftshare-sa.co.za').replace(
-    /\/+$/,
-    ''
-  );
   const priceText =
     trip.pricingMode === 'fixed' && trip.priceOneWay
       ? `R${trip.priceOneWay} fuel share`
@@ -42,22 +42,12 @@ export async function generateMetadata({
   const title = `LiftShare SA: ${trip.origin} → ${trip.destination}`;
   const description = `${formatTripDate(trip.tripDate)} (${trip.tripDate}) at ${trip.departureTime} · ${seatsText} · ${priceText} · ${trip.origin} area pickup`;
 
-  return {
+  return buildPageMetadata({
     title,
     description,
-    openGraph: {
-      title,
-      description,
-      type: 'article',
-      siteName: 'LiftShare SA',
-      url: `${appUrl}/trips/${trip.id}`,
-    },
-    twitter: {
-      card: 'summary',
-      title,
-      description,
-    },
-  };
+    path: `/trips/${trip.id}`,
+    ogType: 'article',
+  });
 }
 
 export default async function TripDetailPage({

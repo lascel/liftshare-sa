@@ -1,14 +1,8 @@
 import type { MetadataRoute } from 'next';
 import { listTrips } from '@/lib/db';
+import { getAppUrl } from '@/lib/seo';
 
 export const dynamic = 'force-dynamic';
-
-function getAppUrl(): string {
-  return (process.env.APP_URL?.trim() || 'https://www.liftshare-sa.co.za').replace(
-    /\/+$/,
-    ''
-  );
-}
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = getAppUrl();

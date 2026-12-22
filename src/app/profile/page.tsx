@@ -6,10 +6,18 @@ import {
   GOOGLE_PENDING_COOKIE_NAME,
   type PendingGoogleProfile,
 } from '@/lib/googleAuth';
+import { buildPageMetadata } from '@/lib/seo';
 import { getOptionalCurrentUser } from '@/lib/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+export const metadata = buildPageMetadata({
+  title: 'Driver & Passenger Profile · LiftShare SA',
+  description:
+    'Sign in with Google or register your driver or passenger profile on LiftShare SA to post rides, manage vehicle details, and message travellers.',
+  path: '/profile',
+});
 
 export default async function ProfilePage() {
   const [currentUser, cookieStore] = await Promise.all([

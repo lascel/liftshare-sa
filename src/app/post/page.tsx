@@ -4,10 +4,18 @@ import { Car } from 'lucide-react';
 import { PostTripForm } from '@/components/PostTripForm';
 import { countActiveTripsForDriver } from '@/lib/db';
 import { getDriverPassInfo } from '@/lib/passInfo';
+import { buildPageMetadata } from '@/lib/seo';
 import { getOptionalCurrentUser } from '@/lib/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+export const metadata = buildPageMetadata({
+  title: 'Post a Trip · LiftShare SA',
+  description:
+    'Offer open seats on your South African route and share fuel costs with passengers. New drivers start with a 30-day free trial and unlimited trips.',
+  path: '/post',
+});
 
 export default async function PostTripPage() {
   const currentUser = await getOptionalCurrentUser();

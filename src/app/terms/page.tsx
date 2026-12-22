@@ -7,6 +7,14 @@ import {
   ShieldAlert,
   Users,
 } from 'lucide-react';
+import { buildPageMetadata } from '@/lib/seo';
+
+export const metadata = buildPageMetadata({
+  title: 'Terms of Use & Platform Notice · LiftShare SA',
+  description:
+    'Read the LiftShare SA Terms of Use, Consumer Protection Act own-risk notice, and fuel cost-sharing community guidelines.',
+  path: '/terms',
+});
 
 export default function TermsOfUsePage() {
   return (
