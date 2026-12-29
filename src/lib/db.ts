@@ -292,6 +292,9 @@ async function initSchema(client: PoolClient): Promise<void> {
     ALTER TABLE trips ADD COLUMN IF NOT EXISTS facebook_post_id TEXT;
     ALTER TABLE trips ADD COLUMN IF NOT EXISTS facebook_posted_at TEXT;
     ALTER TABLE trips ADD COLUMN IF NOT EXISTS facebook_last_error TEXT;
+    ALTER TABLE trips ADD COLUMN IF NOT EXISTS facebook_reel_id TEXT;
+    ALTER TABLE trips ADD COLUMN IF NOT EXISTS instagram_reel_id TEXT;
+    ALTER TABLE trips ADD COLUMN IF NOT EXISTS reel_slug TEXT;
   `);
 }
 
@@ -864,6 +867,9 @@ type RawTripJoinRow = {
   share_to_facebook?: number;
   facebook_post_id?: string | null;
   facebook_posted_at?: string | null;
+  facebook_reel_id?: string | null;
+  instagram_reel_id?: string | null;
+  reel_slug?: string | null;
   created_at: string;
   driver_name: string;
   driver_phone: string;
@@ -912,6 +918,9 @@ function mapTripJoinRow(r: RawTripJoinRow): TripWithDriver {
     shareToFacebook: r.share_to_facebook !== 0,
     facebookPostId: r.facebook_post_id ?? null,
     facebookPostedAt: r.facebook_posted_at ?? null,
+    facebookReelId: r.facebook_reel_id ?? null,
+    instagramReelId: r.instagram_reel_id ?? null,
+    reelSlug: r.reel_slug ?? null,
     createdAt: r.created_at,
     driver: {
       id: r.driver_id,
@@ -2770,6 +2779,32 @@ export async function setTripFacebookPostResult(
     WHERE id = $4
   `,
     [input.postId ?? null, input.postedAt ?? null, input.error ?? null, tripId]
+  );
+}
+
+export async function setTripReelResult(
+  tripId: string,
+  input: {
+    facebookReelId?: string | null;
+    instagramReelId?: string | null;
+    reelSlug?: string | null;
+  }
+): Promise<void> {
+  const pool = await ensureDbInitialized();
+  await pool.query(
+    `
+    UPDATE trips
+    SET facebook_reel_id = COALESCE($1, facebook_reel_id),
+        instagram_reel_id = COALESCE($2, instagram_reel_id),
+        reel_slug = COALESCE($3, reel_slug)
+    WHERE id = $4
+  `,
+    [
+      input.facebookReelId ?? null,
+      input.instagramReelId ?? null,
+      input.reelSlug ?? null,
+      tripId,
+    ]
   );
 }
 

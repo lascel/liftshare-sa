@@ -141,6 +141,9 @@ export interface TripWithDriver {
   shareToFacebook: boolean;
   facebookPostId: string | null;
   facebookPostedAt: string | null;
+  facebookReelId?: string | null;
+  instagramReelId?: string | null;
+  reelSlug?: string | null;
   exactPickupUnlocked?: boolean;
   createdAt: string;
   driver: {

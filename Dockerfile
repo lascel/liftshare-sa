@@ -15,7 +15,7 @@ RUN npm run build
 # Stage 3: Minimal production runtime
 FROM node:22-alpine AS runner
 WORKDIR /app
-RUN apk add --no-cache tzdata
+RUN apk add --no-cache tzdata ffmpeg librsvg ttf-dejavu fontconfig
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -24,7 +24,9 @@ ENV HOSTNAME=0.0.0.0
 ENV TZ=Africa/Johannesburg
 
 RUN addgroup --system --gid 1001 nodejs && \
-    adduser --system --uid 1001 nextjs
+    adduser --system --uid 1001 nextjs && \
+    mkdir -p /app/data/reels && \
+    chown -R nextjs:nodejs /app/data
 
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./

@@ -9,7 +9,10 @@ import {
   listTrips,
   updateInlineDriverVehicle,
 } from '@/lib/db';
-import { publishTripToFacebookAsync } from '@/lib/facebook';
+import {
+  publishTripReelToMetaAsync,
+  publishTripToFacebookAsync,
+} from '@/lib/facebook';
 import { getTownCoords } from '@/lib/location';
 import { sanitizeTripForViewer } from '@/lib/privacy';
 import { getOptionalCurrentUser } from '@/lib/session';
@@ -280,6 +283,7 @@ export async function POST(request: Request) {
 
     if (createdTrips[0] && shareToFacebook) {
       publishTripToFacebookAsync(createdTrips[0]);
+      publishTripReelToMetaAsync(createdTrips[0]);
     }
 
     return NextResponse.json(

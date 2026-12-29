@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Copy,
+  FileVideo,
   LogOut,
   Mail,
   Share2,
@@ -64,14 +65,30 @@ interface FacebookTripRow {
   shareToFacebook: boolean;
   facebookPostId: string | null;
   facebookPostedAt: string | null;
+  facebookReelId?: string | null;
+  instagramReelId?: string | null;
+  reelSlug?: string | null;
   preview: string;
   link: string;
+}
+
+interface StoredReelRow {
+  slug: string;
+  sizeBytes: number;
+  updatedAt: string;
+  url: string;
 }
 
 interface FacebookSyncOverview {
   configured: boolean;
   pageUrl: string;
   graphVersion: string;
+  instagram?: {
+    connected: boolean;
+    igUserId?: string;
+    igUsername?: string;
+  };
+  reels?: StoredReelRow[];
   stats: {
     sharedTripsCount: number;
     publishedCount: number;
@@ -273,6 +290,78 @@ export default function AdminPage() {
         setFbFeedback(json.reason ?? json.error ?? 'Skipped or not published.');
       }
       await loadOverview();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handlePublishTripReel(tripId: string) {
+    setBusyId(`reel-${tripId}`);
+    setError(null);
+    setFbFeedback(null);
+    try {
+      const res = await fetch('/api/admin/facebook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reel', tripId }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        slug?: string;
+        facebook?: { ok?: boolean; videoId?: string; error?: string };
+        instagram?: { ok?: boolean; mediaId?: string; permalink?: string; error?: string };
+        error?: string;
+      };
+      if (!res.ok) {
+        setError(json.error ?? 'Reel generation failed.');
+        return;
+      }
+      const parts: string[] = [];
+      if (json.facebook?.ok) parts.push(`FB Reel ${json.facebook.videoId}`);
+      else if (json.facebook?.error) parts.push(`FB: ${json.facebook.error}`);
+      if (json.instagram?.ok) parts.push(`IG Reel ${json.instagram.mediaId}`);
+      else if (json.instagram?.error) parts.push(`IG: ${json.instagram.error}`);
+      setFbFeedback(
+        parts.length > 0
+          ? `Reel ${json.slug ?? ''} -> ${parts.join(' · ')}`
+          : json.error ?? 'Reel processed.'
+      );
+      await loadOverview();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handlePublishStoredReelToIg(slug: string) {
+    setBusyId(`ig-lib-${slug}`);
+    setError(null);
+    setFbFeedback(null);
+    try {
+      const res = await fetch('/api/admin/facebook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'publish_stored_reel',
+          slug,
+          publishFacebook: false,
+          publishInstagram: true,
+        }),
+      });
+      const json = (await res.json()) as {
+        instagram?: { ok?: boolean; mediaId?: string; permalink?: string; error?: string };
+        error?: string;
+      };
+      if (!res.ok) {
+        setError(json.error ?? 'Instagram Reel publish failed.');
+        return;
+      }
+      if (json.instagram?.ok) {
+        setFbFeedback(
+          `Published ${slug} to Instagram Reels (${json.instagram.permalink || json.instagram.mediaId}).`
+        );
+      } else {
+        setFbFeedback(json.instagram?.error ?? json.error ?? 'Instagram publish skipped.');
+      }
     } finally {
       setBusyId(null);
     }
@@ -570,8 +659,13 @@ export default function AdminPage() {
                     : 'bg-blue-100 text-blue-900'
                 }`}
               >
-                {fbData.configured ? 'Graph API Connected' : 'Awaiting Page Token'}
+                {fbData.configured ? 'FB Page Connected' : 'Awaiting Page Token'}
               </span>
+              {fbData.instagram?.connected && (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-pink-100 text-pink-900">
+                  IG @{fbData.instagram.igUsername || fbData.instagram.igUserId} Linked
+                </span>
+              )}
               {fbData.pageUrl && (
                 <a
                   href={fbData.pageUrl}
@@ -611,12 +705,14 @@ export default function AdminPage() {
                       {!t.shareToFacebook
                         ? 'Driver opted out of Facebook sharing'
                         : t.facebookPostId
-                          ? `Published · Post ID ${t.facebookPostId}`
+                          ? `Post ID ${t.facebookPostId}`
                           : 'Opted-in · Ready to share'}
+                      {t.facebookReelId ? ` · FB Reel ${t.facebookReelId}` : ''}
+                      {t.instagramReelId ? ` · IG Reel ${t.instagramReelId}` : ''}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => handleCopyFbPost(t.id, t.preview)}
@@ -638,9 +734,61 @@ export default function AdminPage() {
                           ? 'Re-Sync'
                           : 'Publish'}
                     </button>
+                    <button
+                      type="button"
+                      disabled={busyId === `reel-${t.id}` || !t.shareToFacebook}
+                      onClick={() => handlePublishTripReel(t.id)}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <FileVideo className="w-3.5 h-3.5" />
+                      {busyId === `reel-${t.id}`
+                        ? 'Rendering...'
+                        : t.facebookReelId || t.instagramReelId
+                          ? 'Re-Send Reel'
+                          : 'Publish Reel (FB+IG)'}
+                    </button>
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+
+          {fbData.reels && fbData.reels.length > 0 && (
+            <div className="pt-2 border-t border-zinc-200 space-y-2">
+              <div className="text-xs font-bold text-zinc-800 flex items-center gap-1.5">
+                <FileVideo className="w-3.5 h-3.5 text-emerald-700" />
+                Hosted Reels Library (`/reels/*.mp4`)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {fbData.reels.map((r) => (
+                  <div
+                    key={r.slug}
+                    className="p-2.5 rounded-xl bg-zinc-50 border border-zinc-200 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <a
+                        href={r.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold text-brand-700 hover:underline truncate block"
+                      >
+                        {r.slug}
+                      </a>
+                      <div className="text-[11px] text-zinc-500">
+                        {(r.sizeBytes / (1024 * 1024)).toFixed(2)} MB
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busyId === `ig-lib-${r.slug}` || !fbData.instagram?.connected}
+                      onClick={() => handlePublishStoredReelToIg(r.slug)}
+                      className="px-2.5 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-700 disabled:opacity-50 text-white text-[11px] font-semibold shrink-0"
+                    >
+                      {busyId === `ig-lib-${r.slug}` ? 'Publishing...' : 'Post to IG'}
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </section>

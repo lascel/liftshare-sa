@@ -26,6 +26,8 @@ services:
         condition: service_healthy
     ports:
       - "${PORT:-3000}:3000"
+    volumes:
+      - liftshare_reels:/app/data/reels
     environment:
       NODE_ENV: production
       TZ: Africa/Johannesburg
@@ -53,3 +55,4 @@ services:
 
 volumes:
   liftshare_pgdata:
+  liftshare_reels:
