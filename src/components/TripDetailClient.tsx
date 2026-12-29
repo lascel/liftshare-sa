@@ -651,7 +651,7 @@ export function TripDetailClient({
             Sign In or Register to Request This Seat
           </h2>
           <p className="text-xs text-zinc-600">
-            Passengers ride free — sign in or register in seconds to message{' '}
+            Passengers register free — sign in or register in seconds to message{' '}
             {trip.driver.name.split(' ')[0]} and unlock confirmed pickup details.
           </p>
           <Link

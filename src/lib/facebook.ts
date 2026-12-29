@@ -886,7 +886,7 @@ export async function publishTripReelToMeta(
     cfg.enabled
       ? publishFacebookReel({
           videoBuffer: rendered.videoBuffer,
-          description: `${message}\n\nRequest your seat free (link in comments).`,
+          description: `${message}\n\nPassengers register free — request your seat in comments.`,
           firstComment: `Direct trip link: ${link}`,
         })
       : Promise.resolve<FacebookReelResult>({

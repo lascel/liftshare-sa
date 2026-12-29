@@ -560,7 +560,7 @@ export function ProfileClient({
                         ? `${passInfo.daysLeft} day(s) remaining · Unlimited lifts`
                         : passInfo.status === 'expired'
                           ? 'Switched to Passenger — pay R80/mo or R30/7-day to restore Driver status'
-                          : 'Passengers ride free · Add a car for 30-day free trial (unlimited lifts)'}
+                          : 'Passengers register free · Add a car for 30-day free trial (unlimited lifts)'}
                     </div>
                   </div>
                   {shouldShowSubscriptionCta(passInfo) && (
