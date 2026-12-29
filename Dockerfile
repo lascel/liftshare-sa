@@ -15,7 +15,7 @@ RUN npm run build
 # Stage 3: Minimal production runtime
 FROM node:22-alpine AS runner
 WORKDIR /app
-RUN apk add --no-cache tzdata ffmpeg librsvg ttf-dejavu fontconfig
+RUN apk add --no-cache tzdata ffmpeg rsvg-convert ttf-dejavu fontconfig
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
