@@ -55,7 +55,11 @@ export function getDriverPassInfo(
   if (user.driverPlan !== 'expired' && diffMs > 0) {
     const isTrial = user.driverPlan === 'trial';
     const planLabel = isTrial
-      ? '30-Day Free Driver Pass'
+      ? daysLeft > 300
+        ? '12-Month Free Driver Pass'
+        : daysLeft > DRIVER_TRIAL_DAYS + 1
+          ? 'Complimentary Free Driver Pass'
+          : '30-Day Free Driver Pass'
       : user.driverPlan === 'weekly_30'
         ? '7-Day Driver Pass (R30)'
         : 'Monthly Unlimited Pass (R80)';

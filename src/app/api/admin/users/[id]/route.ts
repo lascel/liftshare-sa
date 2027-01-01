@@ -16,6 +16,7 @@ const ALLOWED_ACTIONS = new Set([
   'grant_monthly',
   'grant_weekly',
   'grant_trial',
+  'grant_12m_free',
   'expire',
   'remove_and_ban',
 ]);
@@ -59,7 +60,7 @@ export async function PATCH(
 
     const user = await adminUpdateDriverPass(
       id,
-      action as 'grant_monthly' | 'grant_weekly' | 'grant_trial' | 'expire'
+      action as 'grant_monthly' | 'grant_weekly' | 'grant_trial' | 'grant_12m_free' | 'expire'
     );
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });

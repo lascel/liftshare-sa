@@ -169,7 +169,7 @@ export default function AdminPage() {
 
   async function handleUserAction(
     id: string,
-    action: 'grant_monthly' | 'grant_weekly' | 'grant_trial' | 'expire'
+    action: 'grant_monthly' | 'grant_weekly' | 'grant_trial' | 'grant_12m_free' | 'expire'
   ) {
     setBusyId(`${id}-${action}`);
     setError(null);
@@ -1115,6 +1115,14 @@ export default function AdminPage() {
                   className="px-2.5 py-1 rounded-lg border border-zinc-300 bg-white text-zinc-700 text-[11px] font-semibold hover:bg-zinc-100 shrink-0"
                 >
                   30d Trial
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId !== null}
+                  onClick={() => handleUserAction(u.id, 'grant_12m_free')}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-semibold hover:bg-emerald-800 shrink-0"
+                >
+                  +12m Free
                 </button>
                 <button
                   type="button"

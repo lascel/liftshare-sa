@@ -2223,7 +2223,13 @@ export async function rejectPayment(
 
 export async function adminUpdateDriverPass(
   userId: string,
-  action: 'grant_monthly' | 'grant_weekly' | 'grant_trial' | 'expire' | 'toggle_verified'
+  action:
+    | 'grant_monthly'
+    | 'grant_weekly'
+    | 'grant_trial'
+    | 'grant_12m_free'
+    | 'expire'
+    | 'toggle_verified'
 ): Promise<User | null> {
   const pool = await ensureDbInitialized();
   const user = await getUserById(userId);
@@ -2281,6 +2287,19 @@ export async function adminUpdateDriverPass(
       WHERE id = $2
     `,
       [addDaysIso(now, DRIVER_TRIAL_DAYS), userId]
+    );
+  } else if (action === 'grant_12m_free') {
+    const currentActiveUntil =
+      user.driverPlan === 'expired' ? null : user.driverPassUntil;
+    const newUntil = calculateExtendedExpiry(currentActiveUntil, 365);
+    await pool.query(
+      `
+      UPDATE users
+      SET is_driver = 1,
+          driver_plan = 'trial', driver_pass_until = $1, trial_used = 1
+      WHERE id = $2
+    `,
+      [newUntil, userId]
     );
   } else if (action === 'expire') {
     await pool.query(
